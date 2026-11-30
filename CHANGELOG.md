@@ -2,6 +2,20 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.12 — 2026-11-30
+
+- Hotelería → Dashboard con aspecto más formal y con color: los seis cuadros con íconos grandes pasan a indicadores con fondo suave, franja superior y texto en el color de su estado (verde disponibles, ámbar ocupadas, azul reservadas, gris mantenimiento, violeta por cobrar, turquesa cobrado hoy). La cifra se ve completa (ya no se corta en «S…») y lleva un dato de apoyo (ocupación %, próxima llegada, cuentas, salidas del día).
+- Próximos ingresos (azul), Próximas salidas (ámbar) y Cuentas pendientes (violeta): cabecera de color con contador, número de habitación en pastilla, huésped y fecha corta (02/12) o monto, orden por fecha. Cada fila lleva a su sección.
+- Tarjetas de habitación (Habitaciones, Estadías, Cuentas y Limpieza) con estilo premium, mismos datos y misma ubicación: cabecera azul marino con ícono en círculo, número en blanco, tipo y piso, y etiqueta de estado de color (verde disponible, ámbar ocupada, gris mantenimiento). Cuerpo con íconos; tarifa por noche y cuenta en azul grande. Borde de la tarjeta del color del estado. Botones de 40 px redondeados con color por función: verde Ingreso/Activar, azul Salida, celeste Pedido, ámbar Mantenimiento. «Nueva habitación» en azul.
+- Caja «COBRAR MESA» y Hotelería «COBRAR HABITACIÓN»: «Emitir comprobante» pasa al inicio de la columna de cobro. En celular queda debajo de Productos; en PC y tablet, arriba del cuadro Cobro.
+- «COBRAR HABITACIÓN»: botón «Padrón» junto al N° de documento (DNI o RUC), igual que en Caja.
+- Datos del comprobante (Caja y Hotelería): el tipo deja de ser una lista y pasa a tres botones en fila: Nota de venta, Boleta y Factura. Cada uno pone su documento por defecto: Nota de venta → sin documento, Boleta → DNI, Factura → RUC. En Hotelería también llena el número con el DNI o RUC del huésped si coincide; si no, solo conserva el número escrito cuando tiene el largo correcto (8 u 11 dígitos).
+- WhatsApp al cobrar: con boleta o factura y un celular válido (9 dígitos), al pulsar «COBRAR» se abre el chat de ese cliente con el PDF del comprobante listo (copiado para Ctrl+V, compartido en el celular o descargado para adjuntar). Antes el botón «Enviar por WhatsApp» quedaba dentro de la ventana de cobro, que se cierra al terminar, y no se llegaba a usar. La ventana se abre en el mismo clic para que el navegador no la bloquee; si la emisión falla, se cierra. Vale para Caja y Hotelería (`openWhatsappWindowForCheckout` y `sendCheckoutWhatsapp` en `billingDocumentActions.js`).
+- Pendiente: el envío por WhatsApp no se probó de punta a punta; la base local no tiene RUC del emisor y no emite boletas. WhatsApp Web no permite adjuntar el archivo solo: en PC el PDF queda copiado o descargado y hay que pegarlo o arrastrarlo al chat.
+- Los azules de Hotelería usan color hexadecimal: el tema dorado (`gold_premium`) pasa a gris con `!important` todo botón con clase `bg-blue-*` o `bg-sky-*`.
+- Encabezado del Dashboard: «Resumen del día» con la fecha de Lima y el total de habitaciones. La fecha de «hoy» del módulo sale de America/Lima, no del reloj del equipo.
+- Mismos datos en PC (6 columnas), tablet (3) y celular (2). `ModuleKpiCard` no cambia (lo usan RR. HH. y Tiempo trabajado).
+
 ## 1.2.5.11 — 2026-11-30
 
 - Hotelería → Reservas: «Nueva reserva» y «Confirmar» (reserva web) piden el adelanto y su medio (efectivo, Yape, Plin, tarjeta). No puede superar el hospedaje. La lista muestra el adelanto.

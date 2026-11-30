@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MdAdd, MdClose, MdReceipt } from 'react-icons/md';
+import { MdAdd, MdClose, MdReceipt, MdSearch } from 'react-icons/md';
 import toast from 'react-hot-toast';
 import Modal from '../Modal';
 import { api, formatCurrency, PAYMENT_METHODS } from '../../utils/api';
+import { openWhatsappWindowForCheckout, sendCheckoutWhatsapp, whatsappResultMessage } from '../../utils/billingDocumentActions';
 
 /**
  * Salida de habitación con la misma estética que «COBRAR MESA» de Caja.
@@ -25,6 +26,29 @@ function suggestCashAmounts(total) {
   const first = Math.floor(t / 10) * 10 + 10;
   const bill = [20, 50, 100, 200].find((b) => b > first);
   return [first, bill ?? (Math.floor(first / 100) * 100 + 100)];
+}
+
+/** Igual que en Caja: cada tipo trae su documento (0 sin doc, 1 DNI, 6 RUC). */
+const COMPROBANTE_TYPES = [
+  { id: 'nota_venta', label: 'Nota de venta', customerDocType: '0' },
+  { id: 'boleta', label: 'Boleta', customerDocType: '1' },
+  { id: 'factura', label: 'Factura', customerDocType: '6' },
+];
+
+/** Número del huésped si coincide con el documento pedido: DNI de 8 dígitos o RUC de 11. */
+function guestDocFor(room, customerDocType) {
+  const num = String(room?.guest_doc_number || '').replace(/\D/g, '');
+  if (customerDocType === '1') return num.length === 8 ? num : '';
+  if (customerDocType === '6') return num.length === 11 ? num : '';
+  return '';
+}
+
+/** Conserva el número escrito solo si tiene el largo del documento elegido. */
+function docFits(raw, customerDocType) {
+  const num = String(raw || '').replace(/\D/g, '');
+  if (customerDocType === '1') return num.length === 8 ? num : '';
+  if (customerDocType === '6') return num.length === 11 ? num : '';
+  return '';
 }
 
 function billingFromGuest(room) {
@@ -63,6 +87,40 @@ export default function HotelCheckoutModal({ room, onClose, onDone }) {
   const [discount, setDiscount] = useState({ type: 'amount', value: '', reason: '' });
   const [billing, setBilling] = useState(() => billingFromGuest(room));
   const [busy, setBusy] = useState(false);
+  const [padronLoading, setPadronLoading] = useState(false);
+
+  /** Misma consulta de padrón que el cobro de Caja (DNI 8 dígitos, RUC 11). El límite mensual lo controla el servidor. */
+  const consultaPadron = async () => {
+    const docType = billing.doc_type === 'factura' ? '6' : billing.customer_doc_type;
+    if (docType !== '1' && docType !== '6') {
+      toast.error('Seleccione DNI o RUC');
+      return;
+    }
+    const num = String(billing.customer_doc_number || '').replace(/\D/g, '');
+    if (docType === '6' ? num.length !== 11 : num.length !== 8) {
+      toast.error(docType === '6' ? 'Ingrese RUC de 11 dígitos' : 'Ingrese DNI de 8 dígitos');
+      return;
+    }
+    setPadronLoading(true);
+    try {
+      const data = await api.get(`/admin-modules/consulta-padron?doc_type=${encodeURIComponent(docType)}&numero=${encodeURIComponent(num)}`);
+      const nombre = String(data?.nombre || '').trim();
+      if (!nombre) {
+        toast.error('No se recibió el nombre del padrón');
+        return;
+      }
+      setBilling((p) => ({
+        ...p,
+        customer_name: nombre,
+        customer_address: data?.direccion != null && String(data.direccion).trim() ? String(data.direccion).trim() : p.customer_address,
+      }));
+      toast.success(docType === '6' ? 'Razón social obtenida del padrón' : 'Nombre obtenido del padrón');
+    } catch (err) {
+      toast.error(err?.message || 'No se pudo consultar el padrón');
+    } finally {
+      setPadronLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!room) return;
@@ -134,6 +192,12 @@ export default function HotelCheckoutModal({ room, onClose, onDone }) {
       toast.error('La factura necesita un RUC de 11 dígitos');
       return;
     }
+    // Con boleta/factura y celular: la ventana de WhatsApp se abre en este clic (luego el navegador la bloquea).
+    let waPopup = openWhatsappWindowForCheckout({
+      enabled: billing.enabled,
+      docType: billing.doc_type,
+      phone: billing.customer_phone,
+    });
     setBusy(true);
     try {
       const body = {
@@ -148,6 +212,7 @@ export default function HotelCheckoutModal({ room, onClose, onDone }) {
       if (noteOpen && note.trim()) body.payment_note = note.trim();
       const res = await api.post('/pos/checkout-table', body);
       const paidOrderId = (Array.isArray(res?.orders) && res.orders[0]?.id) || room.current_order_id;
+      let issuedDoc = null;
       if (billing.enabled) {
         try {
           const doc = await api.post('/billing/issue', {
@@ -162,6 +227,7 @@ export default function HotelCheckoutModal({ room, onClose, onDone }) {
               phone: billing.customer_phone,
             },
           });
+          issuedDoc = doc;
           if (String(doc?.provider_status || '').toLowerCase() === 'error') {
             toast.error(doc.sunat_description || doc.provider_message || 'Error al enviar a SUNAT. Puede reintentar en Informes.');
           } else if (doc?.full_number) {
@@ -171,9 +237,17 @@ export default function HotelCheckoutModal({ room, onClose, onDone }) {
           toast.error(billErr.message || 'Cobrado, pero no se pudo emitir el comprobante');
         }
       }
+      if (waPopup) {
+        const popupForSend = waPopup;
+        waPopup = null;
+        void sendCheckoutWhatsapp(issuedDoc, billing.customer_phone, popupForSend)
+          .then((result) => { if (result) toast.success(whatsappResultMessage(result), { duration: 7000 }); })
+          .catch((waErr) => toast.error(waErr?.message || 'No se pudo abrir WhatsApp'));
+      }
       toast.success('Habitación cobrada. Queda en mantenimiento.');
       onDone?.();
     } catch (err) {
+      waPopup?.close();
       toast.error(err.message || 'No se pudo cobrar. Abra la caja correspondiente.');
     } finally {
       setBusy(false);
@@ -246,11 +320,32 @@ export default function HotelCheckoutModal({ room, onClose, onDone }) {
                 <div className="space-y-2">
                   <p className="text-xs font-medium text-[var(--ui-body-text)]">Datos del comprobante (tomados del huésped)</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <select className="input-field text-sm" value={billing.doc_type} onChange={(e) => setBilling((p) => ({ ...p, doc_type: e.target.value }))}>
-                      <option value="boleta">Boleta</option>
-                      <option value="factura">Factura</option>
-                      <option value="nota_venta">Nota de venta</option>
-                    </select>
+                    {/* Tipo en tres botones; cada uno pone su documento y, si el huésped lo tiene, su número. */}
+                    <div className="sm:col-span-2 grid grid-cols-3 gap-1.5" role="group" aria-label="Tipo de comprobante">
+                      {COMPROBANTE_TYPES.map((opt) => {
+                        const active = billing.doc_type === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setBilling((p) => ({
+                              ...p,
+                              doc_type: opt.id,
+                              customer_doc_type: opt.customerDocType,
+                              customer_doc_number: guestDocFor(room, opt.customerDocType) || docFits(p.customer_doc_number, opt.customerDocType),
+                            }))}
+                            className={`rounded-lg border px-1 py-2 text-xs font-bold transition-colors ${
+                              active
+                                ? 'border-[color:var(--ui-accent)] bg-[var(--ui-accent)] text-white'
+                                : 'border-[color:color-mix(in_srgb,var(--ui-accent)_45%,transparent)] bg-[var(--ui-surface)] text-[var(--ui-body-text)] hover:bg-[var(--ui-surface-2)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                     <select
                       className="input-field text-sm"
                       value={billing.doc_type === 'factura' ? '6' : billing.customer_doc_type}
@@ -278,7 +373,21 @@ export default function HotelCheckoutModal({ room, onClose, onDone }) {
                         ))}
                       </div>
                     </div>
-                    <input className="input-field text-sm sm:col-span-2" placeholder="N° documento" value={billing.customer_doc_number} onChange={(e) => setBilling((p) => ({ ...p, customer_doc_number: e.target.value.replace(/\s/g, '') }))} />
+                    <div className="sm:col-span-2 flex gap-2 items-stretch">
+                      <input className="input-field text-sm flex-1 min-w-0" placeholder="N° documento" value={billing.customer_doc_number} onChange={(e) => setBilling((p) => ({ ...p, customer_doc_number: e.target.value.replace(/\D/g, '').slice(0, 11) }))} />
+                      {billing.doc_type !== 'nota_venta' && (billing.doc_type === 'factura' || billing.customer_doc_type === '1' || billing.customer_doc_type === '6') ? (
+                        <button
+                          type="button"
+                          title="Consultar nombre o razón social en padrón"
+                          onClick={() => void consultaPadron()}
+                          disabled={padronLoading}
+                          className="shrink-0 px-2.5 py-2 rounded-lg border border-[color:var(--ui-accent)] text-[var(--ui-accent-muted)] text-xs font-medium hover:bg-[#2563EB]/20 flex items-center justify-center gap-1 disabled:opacity-50"
+                        >
+                          <MdSearch className="text-lg shrink-0" />
+                          <span className="hidden sm:inline">Padrón</span>
+                        </button>
+                      ) : null}
+                    </div>
                     <input className="input-field text-sm sm:col-span-2" placeholder={billing.doc_type === 'factura' ? 'Razón social' : 'Nombre cliente'} value={billing.customer_name} onChange={(e) => setBilling((p) => ({ ...p, customer_name: e.target.value }))} />
                     <input className="input-field text-sm sm:col-span-2" placeholder="Dirección del cliente (opcional)" value={billing.customer_address} onChange={(e) => setBilling((p) => ({ ...p, customer_address: e.target.value }))} />
                     <div className="sm:col-span-2">
@@ -302,8 +411,29 @@ export default function HotelCheckoutModal({ room, onClose, onDone }) {
             </div>
           </div>
 
-          {/* Derecha: total, pago y comprobante */}
+          {/* Derecha: comprobante primero, luego total y pago */}
           <div className="flex flex-col min-h-0 min-w-0 lg:overflow-y-auto overscroll-contain scrollbar-thin pr-1">
+              <div className="mb-3 shrink-0">
+                {!billing.enabled ? (
+                  <button
+                    type="button"
+                    onClick={() => setBilling((p) => ({ ...p, enabled: true }))}
+                    className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[color:var(--ui-accent)] px-3 py-2.5 text-sm font-semibold text-[var(--ui-accent)]"
+                  >
+                    <MdAdd className="text-lg" /> Emitir comprobante
+                  </button>
+                ) : (
+                  <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-[color:var(--ui-accent)] bg-[var(--ui-accent)]/10 px-3 py-2 text-sm font-semibold text-[var(--ui-accent)]">
+                    <span className="flex items-center gap-1.5 min-w-0 truncate">
+                      <MdReceipt className="text-lg shrink-0" />
+                      {{ boleta: 'Boleta', factura: 'Factura', nota_venta: 'Nota de venta' }[billing.doc_type] || 'Comprobante'}
+                    </span>
+                    <button type="button" onClick={() => setBilling((p) => ({ ...p, enabled: false }))} className="p-1 rounded-md hover:bg-[var(--ui-accent)]/15" aria-label="Quitar comprobante">
+                      <MdClose className="text-lg" />
+                    </button>
+                  </div>
+                )}
+              </div>
             <div className="rounded-xl border border-[color:var(--ui-border)] bg-[var(--ui-surface-2)]/70 backdrop-blur-md shadow-lg shadow-black/20 p-3 sm:p-4 flex flex-col gap-3">
               <div className="space-y-1 text-[var(--ui-body-text)]">
                 {summaryRow('Cuenta (hospedaje y consumos)', formatCurrency(accountTotal))}
@@ -398,27 +528,6 @@ export default function HotelCheckoutModal({ room, onClose, onDone }) {
                   </div>
                 </div>
               ) : null}
-              <div className="pt-1">
-                {!billing.enabled ? (
-                  <button
-                    type="button"
-                    onClick={() => setBilling((p) => ({ ...p, enabled: true }))}
-                    className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[color:var(--ui-accent)] px-3 py-2.5 text-sm font-semibold text-[var(--ui-accent)]"
-                  >
-                    <MdAdd className="text-lg" /> Emitir comprobante
-                  </button>
-                ) : (
-                  <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-[color:var(--ui-accent)] bg-[var(--ui-accent)]/10 px-3 py-2 text-sm font-semibold text-[var(--ui-accent)]">
-                    <span className="flex items-center gap-1.5 min-w-0 truncate">
-                      <MdReceipt className="text-lg shrink-0" />
-                      {{ boleta: 'Boleta', factura: 'Factura', nota_venta: 'Nota de venta' }[billing.doc_type] || 'Comprobante'}
-                    </span>
-                    <button type="button" onClick={() => setBilling((p) => ({ ...p, enabled: false }))} className="p-1 rounded-md hover:bg-[var(--ui-accent)]/15" aria-label="Quitar comprobante">
-                      <MdClose className="text-lg" />
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
           </div>
         </div>

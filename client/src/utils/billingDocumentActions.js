@@ -35,10 +35,14 @@ async function ensureBillingPdf(doc) {
  * Si el navegador permite compartir archivos, el PDF va adjunto.
  * Si no, lo copia al portapapeles (Ctrl+V en el chat) o lo descarga.
  */
-export async function sendComprobanteViaWhatsapp(doc, phoneRaw) {
+export async function sendComprobanteViaWhatsapp(doc, phoneRaw, { popup: presetPopup = null } = {}) {
   const phone = whatsappPhonePe(phoneRaw);
-  if (!phone) throw new Error('Ingrese un celular de 9 dígitos para WhatsApp');
-  const popup = window.open('about:blank', '_blank');
+  if (!phone) {
+    presetPopup?.close();
+    throw new Error('Ingrese un celular de 9 dígitos para WhatsApp');
+  }
+  // Tras un cobro la ventana ya viene abierta desde el clic (si no, el navegador la bloquea).
+  const popup = presetPopup || window.open('about:blank', '_blank');
   const ready = await ensureBillingPdf(doc);
   const href = resolveMediaUrl(ready?.pdf_url);
   if (!href) {
@@ -98,6 +102,46 @@ export async function sendComprobanteViaWhatsapp(doc, phoneRaw) {
   link.remove();
   URL.revokeObjectURL(url);
   return { mode: 'download', phone };
+}
+
+/**
+ * Abre en el mismo clic de «Cobrar» la ventana para WhatsApp (boleta o factura con celular válido).
+ * Devuelve null si no corresponde o si el navegador la bloquea.
+ */
+export function openWhatsappWindowForCheckout({ enabled, docType, phone }) {
+  if (!enabled || (docType !== 'boleta' && docType !== 'factura') || !whatsappPhonePe(phone)) return null;
+  const w = window.open('about:blank', '_blank');
+  try {
+    if (w?.document) {
+      w.document.title = 'WhatsApp';
+      w.document.body.innerHTML = '<p style="font-family:sans-serif;padding:24px">Preparando el comprobante para WhatsApp…</p>';
+    }
+  } catch (_) {
+    /* ventana de otro origen */
+  }
+  return w || null;
+}
+
+/** Tras emitir: abre el chat del cliente con el PDF listo (portapapeles, compartir o descarga). */
+export async function sendCheckoutWhatsapp(doc, phoneRaw, popup) {
+  if (!popup) return null;
+  if (!doc || String(doc?.provider_status || '').toLowerCase() === 'error') {
+    popup.close();
+    return null;
+  }
+  try {
+    return await sendComprobanteViaWhatsapp(doc, phoneRaw, { popup });
+  } catch (err) {
+    popup.close();
+    throw err;
+  }
+}
+
+/** Mensaje para el cajero según cómo quedó el PDF. */
+export function whatsappResultMessage(result) {
+  if (result?.mode === 'clipboard') return 'WhatsApp abierto con el número. En el chat presione Ctrl+V: el PDF ya está copiado.';
+  if (result?.mode === 'share') return 'PDF listo para WhatsApp y chat del cliente abierto.';
+  return 'WhatsApp abierto con el número. Adjunte el PDF que se descargó.';
 }
 
 export async function downloadBillingPdf(doc) {

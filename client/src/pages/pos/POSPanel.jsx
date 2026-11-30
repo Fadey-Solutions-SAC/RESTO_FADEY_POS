@@ -256,7 +256,7 @@ import {
 import PrinterModulePanel from '../../components/printing/PrinterModulePanel';
 import { getPrecuentaSurveyQrAttachment } from '../../utils/surveyQrPrint';
 import { withSunatQr } from '../../utils/sunatQr';
-import { downloadBillingPdf, printBillingOnThermal, sendComprobanteViaWhatsapp, SUNAT_TICKET_WIDTH_MM, whatsappPhonePe } from '../../utils/billingDocumentActions';
+import { downloadBillingPdf, openWhatsappWindowForCheckout, printBillingOnThermal, sendCheckoutWhatsapp, sendComprobanteViaWhatsapp, SUNAT_TICKET_WIDTH_MM, whatsappPhonePe, whatsappResultMessage } from '../../utils/billingDocumentActions';
 import {
   DEFAULT_PRINTING_CONFIG,
   fetchPrintingConfig,
@@ -440,6 +440,13 @@ import {
 
 /** Valor del selector de método que activa el cobro con varios medios. */
 const MULTI_PAY_OPTION = '__multi__';
+
+/** Comprobante en tres botones; cada tipo trae su documento por defecto (SUNAT: 0 sin doc, 1 DNI, 6 RUC). */
+const COMPROBANTE_TYPES = [
+  { id: 'nota_venta', label: 'Nota de venta', customerDocType: '0' },
+  { id: 'boleta', label: 'Boleta', customerDocType: '1' },
+  { id: 'factura', label: 'Factura', customerDocType: '6' },
+];
 
 const CLOSE_SUMMARY_TONE = {
   total: { icon: MdStorage, box: 'border-emerald-500/25 bg-emerald-500/10', tile: 'bg-emerald-500/15 text-emerald-600' },
@@ -2749,6 +2756,7 @@ export default function POSPanel() {
     if (checkoutInFlightRef.current) return;
     if (!register) return toast.error('Abra la caja antes de cobrar');
     checkoutInFlightRef.current = true;
+    let waPopup = null;
     try {
     const tableOrders = selectedTable.orders || [];
     const useLineSplit = splitMode;
@@ -2919,6 +2927,12 @@ export default function POSPanel() {
         checkoutBody.discounts_by_order = discountsByOrder;
       }
 
+      // Con boleta/factura y celular: la ventana de WhatsApp se abre en este clic (luego el navegador la bloquea).
+      waPopup = chargeToAccount ? null : openWhatsappWindowForCheckout({
+        enabled: billingForm.enabled,
+        docType: billingForm.doc_type,
+        phone: billingForm.customer_phone,
+      });
       setCheckoutBusy(true);
       const checkoutRes = await api.post('/pos/checkout-table', checkoutBody);
       const postPaidOrders = Array.isArray(checkoutRes?.orders) ? checkoutRes.orders : [];
@@ -2985,6 +2999,16 @@ export default function POSPanel() {
 
       const ordersForPrint = postPaidOrders.length > 0 ? postPaidOrders : payableOrders;
       const chargedCount = postPaidOrders.length || payableOrders.length;
+
+      if (waPopup) {
+        const waPhone = billingForm.customer_phone;
+        const waDoc = issuedDocs[0] || null;
+        const popupForSend = waPopup;
+        waPopup = null;
+        void sendCheckoutWhatsapp(waDoc, waPhone, popupForSend)
+          .then((result) => { if (result) toast.success(whatsappResultMessage(result), { duration: 7000 }); })
+          .catch((waErr) => toast.error(waErr?.message || 'No se pudo abrir WhatsApp'));
+      }
 
       if (issuedDocs.length > 0) {
         const detail = issuedDocs.map(billingSuccessSummary).join(' · ');
@@ -3087,7 +3111,10 @@ export default function POSPanel() {
       resetBillingForm();
       if (selectedTable?.hotel_room_id) loadHotelRooms();
       loadData();
-    } catch (err) { toast.error(err.message); }
+    } catch (err) {
+      waPopup?.close();
+      toast.error(err.message);
+    }
     finally {
       checkoutInFlightRef.current = false;
       setCheckoutBusy(false);
@@ -6333,15 +6360,27 @@ export default function POSPanel() {
                             </button>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <select
-                              className="input-field text-sm"
-                              value={billingForm.doc_type}
-                              onChange={(e) => setBillingForm((prev) => ({ ...prev, doc_type: e.target.value }))}
-                            >
-                              <option value="boleta">Boleta</option>
-                              <option value="factura">Factura</option>
-                              <option value="nota_venta">Nota de venta</option>
-                            </select>
+                            {/* Tipo en tres botones; cada uno pone su documento: nota → sin documento, boleta → DNI, factura → RUC. */}
+                            <div className="sm:col-span-2 grid grid-cols-3 gap-1.5" role="group" aria-label="Tipo de comprobante">
+                              {COMPROBANTE_TYPES.map((opt) => {
+                                const active = billingForm.doc_type === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => setBillingForm((prev) => ({ ...prev, doc_type: opt.id, customer_doc_type: opt.customerDocType }))}
+                                    className={`rounded-lg border px-1 py-2 text-xs font-bold transition-colors ${
+                                      active
+                                        ? 'border-[color:var(--ui-accent)] bg-[var(--ui-accent)] text-white'
+                                        : 'border-[color:color-mix(in_srgb,var(--ui-accent)_45%,transparent)] bg-[var(--ui-surface)] text-[var(--ui-body-text)] hover:bg-[var(--ui-surface-2)]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
                             <select
                               className="input-field text-sm"
                               value={billingForm.customer_doc_type}
@@ -6525,6 +6564,40 @@ export default function POSPanel() {
 
                 {/* Cobro */}
                 <div className="flex flex-col min-h-0 min-w-0 overflow-y-auto overscroll-contain scrollbar-thin pr-1 lg:border-l lg:border-[color:var(--ui-border)] lg:pl-4">
+                    {/* Primero arriba: en celular queda debajo de Productos; en PC y tablet, arriba de Cobro. Encendido muestra el tipo con ✕. */}
+                    <div className={`mb-3 shrink-0 ${addToAccountEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                      {!billingForm.enabled ? (
+                        <button
+                          type="button"
+                          disabled={addToAccountEnabled}
+                          onClick={() => setBillingForm((prev) => ({
+                            ...prev,
+                            enabled: true,
+                            doc_type: 'nota_venta',
+                            customer_doc_type: '0',
+                            invoice_lines_mode: 'detallado',
+                          }))}
+                          className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[color:var(--ui-accent)] px-3 py-2.5 text-sm font-semibold text-[var(--ui-accent)]"
+                        >
+                          <MdAdd className="text-lg" /> Emitir comprobante
+                        </button>
+                      ) : (
+                        <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-[color:var(--ui-accent)] bg-[var(--ui-accent)]/10 px-3 py-2 text-sm font-semibold text-[var(--ui-accent)]">
+                          <span className="flex items-center gap-1.5 min-w-0 truncate">
+                            <MdReceipt className="text-lg shrink-0" />
+                            {{ boleta: 'Boleta', factura: 'Factura', nota_venta: 'Nota de venta' }[billingForm.doc_type] || 'Comprobante'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setBillingForm((prev) => ({ ...prev, enabled: false }))}
+                            className="p-1 rounded-md hover:bg-[var(--ui-accent)]/15"
+                            aria-label="Quitar comprobante"
+                          >
+                            <MdClose className="text-lg" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   <div className="rounded-xl border border-[color:var(--ui-border)] bg-[var(--ui-surface-2)]/70 backdrop-blur-md p-3 sm:p-4 space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <h3 className="text-base font-bold text-[var(--ui-body-text)] shrink-0">Cobro</h3>
@@ -6879,40 +6952,6 @@ export default function POSPanel() {
                       </div>
                     )}
 
-                    {/* Botón simple; encendido muestra el tipo de comprobante con ✕ para quitarlo. */}
-                    <div className={`pt-1 ${addToAccountEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
-                      {!billingForm.enabled ? (
-                        <button
-                          type="button"
-                          disabled={addToAccountEnabled}
-                          onClick={() => setBillingForm((prev) => ({
-                            ...prev,
-                            enabled: true,
-                            doc_type: 'nota_venta',
-                            customer_doc_type: '0',
-                            invoice_lines_mode: 'detallado',
-                          }))}
-                          className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[color:var(--ui-accent)] px-3 py-2.5 text-sm font-semibold text-[var(--ui-accent)]"
-                        >
-                          <MdAdd className="text-lg" /> Emitir comprobante
-                        </button>
-                      ) : (
-                        <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-[color:var(--ui-accent)] bg-[var(--ui-accent)]/10 px-3 py-2 text-sm font-semibold text-[var(--ui-accent)]">
-                          <span className="flex items-center gap-1.5 min-w-0 truncate">
-                            <MdReceipt className="text-lg shrink-0" />
-                            {{ boleta: 'Boleta', factura: 'Factura', nota_venta: 'Nota de venta' }[billingForm.doc_type] || 'Comprobante'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setBillingForm((prev) => ({ ...prev, enabled: false }))}
-                            className="p-1 rounded-md hover:bg-[var(--ui-accent)]/15"
-                            aria-label="Quitar comprobante"
-                          >
-                            <MdClose className="text-lg" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
                   </div>
                 </div>
             </div>
