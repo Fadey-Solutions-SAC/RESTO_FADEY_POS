@@ -69,6 +69,19 @@ function loadOrderBundle(orderId) {
   };
 }
 
+/** Adelanto de la reserva cargado en la estadía abierta (se descuenta al dar salida). */
+function stayAdvance(orderId) {
+  const id = String(orderId || '').trim();
+  const row = id
+    ? queryOne('SELECT advance_paid, advance_method, booking_code FROM hotel_stays WHERE order_id = ?', [id])
+    : null;
+  return {
+    advance_paid: round2(row?.advance_paid || 0),
+    advance_method: String(row?.advance_method || ''),
+    booking_code: String(row?.booking_code || ''),
+  };
+}
+
 function decorateRoom(room) {
   if (!room) return null;
   const account = loadOrderBundle(room.current_order_id);
@@ -83,6 +96,7 @@ function decorateRoom(room) {
     reception_only: !String(room.caja_station_id || '').trim(),
     account: open ? account : null,
     account_total: open ? round2(Number(account.total || 0)) : 0,
+    ...stayAdvance(open ? room.current_order_id : ''),
   };
 }
 
@@ -394,6 +408,13 @@ function checkIn(id, body, user) {
       checkIn: checkInKey,
       checkOut,
     });
+    const advancePaid = Math.min(round2(body?.advance_paid), lodgingTotal);
+    if (advancePaid > 0) {
+      tx.run(
+        'UPDATE hotel_stays SET advance_paid = ?, advance_method = ?, booking_code = ? WHERE order_id = ?',
+        [advancePaid, String(body?.advance_method || 'efectivo'), String(body?.booking_code || ''), orderId]
+      );
+    }
     tx.run(
       `UPDATE hotel_rooms SET
         status = 'occupied', guest_name = ?, guest_doc_type = ?, guest_doc_number = ?, guest_phone = ?, guest_email = ?,

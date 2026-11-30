@@ -89,6 +89,20 @@ function guestFromBody(body, { requireDoc = true } = {}) {
   return { guestName, docType, docNumber, phone, email, nationality, arrival };
 }
 
+const ADVANCE_METHODS = new Set(['efectivo', 'yape', 'plin', 'tarjeta', 'online']);
+
+/** Adelanto: monto ≥ 0 y medio de pago permitido en el cobro (por defecto efectivo). */
+function advanceFromBody(body, current = {}) {
+  const rawPaid = body?.paid_total ?? body?.adelanto;
+  const paid = rawPaid === undefined || rawPaid === null || rawPaid === ''
+    ? round2(current.paid_total || 0)
+    : round2(rawPaid);
+  if (!Number.isFinite(paid) || paid < 0) throw httpError('El adelanto no es válido');
+  const rawMethod = String(body?.paid_method ?? body?.adelanto_metodo ?? current.paid_method ?? '').trim().toLowerCase();
+  const method = ADVANCE_METHODS.has(rawMethod) ? rawMethod : 'efectivo';
+  return { paid, method: paid > 0 ? method : '' };
+}
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -285,8 +299,8 @@ function insertBookingTx(tx, payload) {
   tx.run(
     `INSERT INTO hotel_bookings (
       id, code, guest_name, guest_doc_type, guest_doc_number, guest_phone, guest_email, nationality, arrival_time,
-      check_in, check_out, adults, children, channel, status, lodging_total, paid_total, notes, expires_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      check_in, check_out, adults, children, channel, status, lodging_total, paid_total, paid_method, notes, expires_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       payload.code,
@@ -305,6 +319,7 @@ function insertBookingTx(tx, payload) {
       payload.status,
       payload.lodgingTotal,
       payload.paidTotal || 0,
+      payload.paidMethod || '',
       payload.notes || '',
       payload.expiresAt || '',
     ]
@@ -334,6 +349,7 @@ function createBooking(body, { publicHold = false, user = null } = {}) {
   const requestedRoom = String(body?.room_id || body?.habitacion_id || '').trim();
   const notes = String(body?.notes || body?.observaciones || '').trim();
   const code = makeCode();
+  const advance = publicHold ? { paid: 0, method: '' } : advanceFromBody(body);
 
   const id = withTransaction((tx) => {
     const blocked = new Set(
@@ -363,6 +379,7 @@ function createBooking(body, { publicHold = false, user = null } = {}) {
       return { id: room.id, rate: round2(rate / range.nights) };
     });
     lodgingTotal = round2(lodgingTotal);
+    if (advance.paid > lodgingTotal) throw httpError('El adelanto no puede superar el hospedaje');
     const status = publicHold ? 'pendiente_pago' : 'confirmada';
     return insertBookingTx(tx, {
       code,
@@ -374,7 +391,8 @@ function createBooking(body, { publicHold = false, user = null } = {}) {
       channel,
       status,
       lodgingTotal,
-      paidTotal: 0,
+      paidTotal: advance.paid,
+      paidMethod: advance.method,
       notes,
       expiresAt: publicHold ? holdUntil() : '',
       rooms: priced,
@@ -402,10 +420,13 @@ function confirmBooking(id, body = {}) {
   if (!['pendiente_pago', 'confirmada'].includes(booking.status)) {
     throw httpError('Esta reserva ya no se puede confirmar');
   }
-  const paid = round2(body.paid_total ?? body.adelanto ?? booking.paid_total);
+  const advance = advanceFromBody(body, booking);
+  if (advance.paid > round2(booking.lodging_total) && round2(booking.lodging_total) > 0) {
+    throw httpError('El adelanto no puede superar el hospedaje');
+  }
   runSql(
-    "UPDATE hotel_bookings SET status = 'confirmada', paid_total = ?, expires_at = '', updated_at = datetime('now') WHERE id = ?",
-    [paid, booking.id]
+    "UPDATE hotel_bookings SET status = 'confirmada', paid_total = ?, paid_method = ?, expires_at = '', updated_at = datetime('now') WHERE id = ?",
+    [advance.paid, advance.method, booking.id]
   );
   return loadBooking(booking.id);
 }
@@ -427,8 +448,15 @@ function checkInBooking(id, user) {
   }
   const rooms = (booking.rooms || []).filter((room) => !Number(room.released));
   if (!rooms.length) throw httpError('La reserva no tiene habitaciones');
+  // El adelanto va entero a la primera habitación: se descuenta una sola vez al dar salida.
+  let advanceLeft = round2(booking.paid_total || 0);
   for (const room of rooms) {
+    const advancePaid = advanceLeft;
+    advanceLeft = 0;
     hotel.checkIn(room.room_id, {
+      advance_paid: advancePaid,
+      advance_method: advancePaid > 0 ? (booking.paid_method || 'efectivo') : '',
+      booking_code: booking.code,
       guest_name: booking.guest_name,
       guest_doc_type: booking.guest_doc_type,
       guest_doc_number: booking.guest_doc_number,

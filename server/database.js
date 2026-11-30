@@ -1638,6 +1638,19 @@ async function initDatabase() {
         updated_at TEXT DEFAULT (datetime('now'))
       )
     `);
+    // Adelanto de la reserva: medio en la reserva; monto y medio en la estadía para descontarlo al dar salida.
+    for (const sql of [
+      "ALTER TABLE hotel_bookings ADD COLUMN paid_method TEXT DEFAULT ''",
+      'ALTER TABLE hotel_stays ADD COLUMN advance_paid REAL DEFAULT 0',
+      "ALTER TABLE hotel_stays ADD COLUMN advance_method TEXT DEFAULT ''",
+      "ALTER TABLE hotel_stays ADD COLUMN booking_code TEXT DEFAULT ''",
+    ]) {
+      try {
+        db.run(sql);
+      } catch (_) {
+        /* la columna ya existe */
+      }
+    }
 
     db.run(`
       CREATE TABLE IF NOT EXISTS user_permissions (

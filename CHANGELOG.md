@@ -2,6 +2,14 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.11 — 2026-11-30
+
+- Hotelería → Reservas: «Nueva reserva» y «Confirmar» (reserva web) piden el adelanto y su medio (efectivo, Yape, Plin, tarjeta). No puede superar el hospedaje. La lista muestra el adelanto.
+- Al dar ingreso desde la reserva, el adelanto queda en la estadía de la primera habitación (`hotel_stays.advance_paid`, `advance_method`, `booking_code`; `hotel_bookings.paid_method`).
+- Salida: nueva ventana «COBRAR HABITACIÓN» con la misma estética que «COBRAR MESA» de Caja (`HotelCheckoutModal.jsx`). Productos (Ver/Ocultar), adelanto en verde restando, total a pagar, método de pago con Multimétodo, Nota, «Paga con» con montos sugeridos, vuelto y falta, «Emitir comprobante» (boleta, factura o nota de venta con los datos del huésped) y «Agregar descuento» con motivo.
+- El adelanto entra a la caja en el cobro de salida como una línea más del pago. La venta y el comprobante salen por el total. Ej.: cuenta S/ 408, adelanto Yape S/ 100 → desglose Yape 100 + efectivo 308.
+- Pendiente: el cobro de una habitación desde Caja (habitación vinculada a una caja) todavía no descuenta el adelanto; use la Salida de Hotelería. No se probó la emisión de boleta/factura (la base local no tiene SUNAT configurado) ni la vista en celular.
+
 ## 1.2.5.10 — 2026-11-30
 
 - Hotelería: con Hotel activado en Mi empresa → Hotel, el maestro en vista de dueño ve «Hotel» en el menú y entra a `/admin/hoteleria`. Antes quedaba oculto porque Hotelería no está en el plan y la sesión del maestro no trae ese permiso. Si el permiso está negado a propósito, sigue oculto. El admin ya lo veía por su rol.

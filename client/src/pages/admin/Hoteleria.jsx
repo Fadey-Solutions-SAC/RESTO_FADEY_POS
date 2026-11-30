@@ -7,10 +7,11 @@ import Modal from '../../components/Modal';
 import HotelRoomQrModal from '../../components/hotel/HotelRoomQrModal';
 import HotelRoomAccountModal from '../../components/hotel/HotelRoomAccountModal';
 import HotelBookingsPanel from '../../components/hotel/HotelBookingsPanel';
+import HotelCheckoutModal from '../../components/hotel/HotelCheckoutModal';
 import HotelReportSection from '../../components/admin/HotelReportSection';
 import { resolveHotelSection } from '../../components/hotel/hotelNav';
 import { useAuth } from '../../context/AuthContext';
-import { api, formatCurrency, PAYMENT_METHODS } from '../../utils/api';
+import { api, formatCurrency } from '../../utils/api';
 import { showStockInOrderingUI, orderingStockCellIsOut, orderingStockCellText } from '../../utils/productStockDisplay';
 
 const EMPTY_ROOM = {
@@ -33,7 +34,6 @@ const EMPTY_GUEST = {
 };
 
 const DOC_TYPES = ['DNI', 'CE', 'Pasaporte', 'RUC'];
-const PAY_OPTIONS = ['efectivo', 'yape', 'plin', 'tarjeta'];
 
 function money(n) {
   return formatCurrency(Number(n) || 0);
@@ -63,7 +63,6 @@ export default function Hoteleria() {
   const [products, setProducts] = useState([]);
   const [productSearch, setProductSearch] = useState('');
   const [payRoom, setPayRoom] = useState(null);
-  const [payMethod, setPayMethod] = useState('efectivo');
   const [qrRoom, setQrRoom] = useState(null);
   const [pedidoRoomId, setPedidoRoomId] = useState(null);
   const [menuRoomId, setMenuRoomId] = useState(null);
@@ -184,26 +183,6 @@ export default function Hoteleria() {
       toast.success(`${product.name} cargado a la cuenta`);
     } catch (err) {
       toast.error(err.message || 'No se pudo cargar el producto');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const payStay = async () => {
-    if (!payRoom?.current_order_id) return;
-    setBusy(true);
-    try {
-      await api.post('/pos/checkout-table', {
-        order_ids: [payRoom.current_order_id],
-        payment_method: payMethod,
-        hotel_checkout: true,
-      });
-      toast.success('Habitación cobrada en su caja');
-      setPayRoom(null);
-      setAccountRoom(null);
-      load();
-    } catch (err) {
-      toast.error(err.message || 'No se pudo cobrar. Abra la caja correspondiente.');
     } finally {
       setBusy(false);
     }
@@ -475,7 +454,7 @@ export default function Hoteleria() {
                   {occupied ? (
                     <>
                       <button type="button" className="rounded-lg bg-sky-100 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-200" onClick={() => setPedidoRoomId(room.id)}>Pedido</button>
-                      <button type="button" className="rounded-lg bg-[#3B82F6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-600" onClick={() => { setPayMethod('efectivo'); setPayRoom(room); }}>Salida</button>
+                      <button type="button" className="rounded-lg bg-[#3B82F6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-600" onClick={() => setPayRoom(room)}>Salida</button>
                     </>
                   ) : null}
                   {canHotelDesk && !occupied ? (
@@ -635,20 +614,11 @@ export default function Hoteleria() {
 
       <HotelRoomQrModal room={qrRoom} onClose={() => setQrRoom(null)} />
 
-      <Modal isOpen={!!payRoom} onClose={() => setPayRoom(null)} title={`Salida · Habitación ${payRoom?.number || ''}`} size="sm">
-        {payRoom ? (
-          <div className="space-y-3">
-            <p className="text-sm">La salida se registra en <strong>{payRoom.caja_name || 'Recepción'}</strong>. Al confirmar, la habitación queda en mantenimiento.</p>
-            <p className="text-2xl font-bold text-[var(--ui-accent)]">{money(payRoom.account_total)}</p>
-            <label className="block text-sm">Medio de pago
-              <select className="input-field mt-1" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
-                {PAY_OPTIONS.map((id) => <option key={id} value={id}>{PAYMENT_METHODS[id] || id}</option>)}
-              </select>
-            </label>
-            <button type="button" className="btn-primary w-full" disabled={busy} onClick={payStay}>Confirmar salida</button>
-          </div>
-        ) : null}
-      </Modal>
+      <HotelCheckoutModal
+        room={payRoom}
+        onClose={() => setPayRoom(null)}
+        onDone={() => { setPayRoom(null); setAccountRoom(null); load(); }}
+      />
     </div>
   );
 }
