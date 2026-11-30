@@ -2,6 +2,21 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.9 — 2026-11-30
+
+- Caja → modal «COBRAR MESA», con los mismos botones y funciones en PC, tablet y celular (solo cambia cómo se acomodan):
+  - Arriba, en una fila, «Productos» (Ver/Ocultar) y «Asociar cliente GIT». En PC la lista abre desplegada; en tablet y celular, cerrada.
+  - «Agregar a cuenta» ahora dice «Cliente».
+  - Efectivo → «Paga con»: campo a mano y dos montos sugeridos según el total (43 → S/ 50 y S/ 100; 78 → S/ 80 y S/ 100), más «Completo».
+  - «Falta» va a la derecha del vuelto.
+  - «Emitir comprobante» es un botón; encendido muestra el tipo (Nota de venta, Boleta o Factura) con ✕ para quitarlo.
+  - Contorno de color en Propina, Cliente, Nota y en los montos de «Paga con».
+  - El método de pago por defecto es el más usado en los últimos 30 días (dato de Informes → métodos de pago). Sin datos o sin permiso (mozo), efectivo.
+  - En celular el cobro ocupa una sola columna con los productos plegados.
+- Avisos: el botón «Quitar» no respondía a veces porque el gesto de deslizar se quedaba con el clic. Ahora un toque sobre un botón llega al botón y el deslizamiento solo empieza al arrastrar. Deslizar rápido también quita el aviso.
+- Ventas → «Anular venta»: en una cuenta con varias comandas abría el detalle (que solo ofrece «Editar método de pago»). Ahora abre siempre la anulación y anula todas las comandas activas de la cuenta.
+- Pendiente: no se probó con ventas reales el método más usado ni la anulación de una cuenta con varias comandas (la base local no tiene ventas pagadas). «Quitar» se probó con un aviso emergente de prueba; no había avisos del sistema en la base local.
+
 ## 1.2.5.8 — 2026-11-27
 
 - Menú lateral → Caja: nuevo primer submódulo «Operar caja» (en inglés «Operate register»). Lleva a la vista principal, con el mapa de mesas y el cobro (`/admin/caja?view=cobrar`), y queda marcado en esa vista o si falta `view`. Lo ve todo el que tiene acceso a Caja, también el cajero. Los demás submódulos no cambian.

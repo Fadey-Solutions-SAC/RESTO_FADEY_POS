@@ -880,9 +880,16 @@ export default function Ventas() {
     void printDirectAccountTicket({ primary: order, orders: [order], total: order?.total }, order);
   };
 
-  const openVoidModal = (order) => {
-    if (order.status === 'cancelled') return;
-    setVoidModalOrder(order);
+  /**
+   * Abre «Anular venta». Con una cuenta de varias comandas se anulan todas las que sigan activas
+   * (antes abría el detalle, que solo ofrece «Editar método de pago»).
+   */
+  const openVoidModal = (order, group = null) => {
+    const activeOrders = (group?.orders?.length ? group.orders : [order])
+      .filter((o) => o && o.status !== 'cancelled');
+    if (!activeOrders.length) return;
+    const primary = order && order.status !== 'cancelled' ? order : activeOrders[0];
+    setVoidModalOrder({ ...primary, voidOrders: activeOrders });
     setVoidReason('');
   };
 
@@ -896,12 +903,15 @@ export default function Ventas() {
     }
     setVoidSubmitting(true);
     try {
-      await api.put(`/orders/${order.id}/status`, { status: 'cancelled', cancellation_reason: reason });
-      await api.put(`/orders/${order.id}/payment`, { payment_status: 'refunded' });
+      const targets = Array.isArray(order.voidOrders) && order.voidOrders.length ? order.voidOrders : [order];
+      for (const target of targets) {
+        await api.put(`/orders/${target.id}/status`, { status: 'cancelled', cancellation_reason: reason });
+        await api.put(`/orders/${target.id}/payment`, { payment_status: 'refunded' });
+      }
       toast.success('Venta anulada');
       setVoidModalOrder(null);
       setVoidReason('');
-      if (selected?.id === order.id) closeDetail();
+      if (targets.some((t) => selected?.id === t.id)) closeDetail();
       setSaleTab('anuladas');
       await load();
     } catch (err) {
@@ -921,8 +931,7 @@ export default function Ventas() {
     } else if (action === 'editar') {
       startEdit(group);
     } else if (action === 'anular') {
-      if (group.comprobanteCount === 1) openVoidModal(o);
-      else openGroupDetail(group);
+      openVoidModal(o, group);
     }
   };
 
@@ -1515,6 +1524,11 @@ export default function Ventas() {
             <p className="text-sm text-[var(--ui-muted)]">
               Esta acción marcará la venta como anulada y el pago como reembolsado. Indique el motivo (obligatorio).
             </p>
+            {(voidModalOrder.voidOrders?.length || 0) > 1 ? (
+              <p className="text-xs font-semibold text-[var(--ui-body-text)]">
+                Esta cuenta tiene {voidModalOrder.voidOrders.length} comandas; se anularán todas.
+              </p>
+            ) : null}
             <div>
               <label htmlFor="void-reason" className="block text-xs font-medium text-[var(--ui-body-text)] mb-1">Motivo de anulación</label>
               <textarea

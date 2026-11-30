@@ -427,7 +427,7 @@ import { readGetCache, invalidateGetCache, REGISTER_STATE_CACHE_PATHS } from '..
 import GitClientesCajaModal from '../../components/GitClientesCajaModal';
 import {
   MdPointOfSale, MdTableRestaurant, MdReceipt,
-  MdCheckCircle, MdAttachMoney, MdPeople, MdClose,
+  MdCheckCircle, MdAttachMoney, MdPeople, MdClose, MdAdd,
   MdAccountBalanceWallet,
   MdRestaurantMenu,
   MdAccessTime, MdPersonAdd, MdSearch,
@@ -941,6 +941,18 @@ function PosInlineLoading({ title, subtitle }) {
   );
 }
 
+/**
+ * Montos sugeridos para «Paga con» en efectivo: el total redondeado a la decena siguiente
+ * y el siguiente billete (20, 50, 100, 200) o centena. Ej.: 43 → 50 y 100; 78 → 80 y 100.
+ */
+function suggestCashAmounts(total) {
+  const t = Math.max(0, Number(total) || 0);
+  const first = Math.floor(t / 10) * 10 + 10;
+  const bill = [20, 50, 100, 200].find((b) => b > first);
+  const second = bill ?? (Math.floor(first / 100) * 100 + 100);
+  return [first, second];
+}
+
 export default function POSPanel() {
   const showDeliveryUi = useShowDeliveryUi();
   const { enabled: hotelEnabled, loaded: hotelLoaded } = useHotelSettings();
@@ -996,6 +1008,8 @@ export default function POSPanel() {
   /** Zona/salón activo en mapa de mesas (pestañas tipo categoría). */
   const [selectedPosSalon, setSelectedPosSalon] = useState('');
   const [showBill, setShowBill] = useState(false);
+  /** Cobro: la lista de productos se ve al pulsar su botón (en PC abre desplegada). */
+  const [checkoutProductsOpen, setCheckoutProductsOpen] = useState(false);
   /** Datos inmutables de la venta recién cobrada mientras se decide si imprimir la nota. */
   const [salePrintPrompt, setSalePrintPrompt] = useState(null);
   const [salePrintBusy, setSalePrintBusy] = useState(false);
@@ -1834,6 +1848,31 @@ export default function POSPanel() {
     }
   }, [paymentOptions, paymentMethod]);
 
+  /**
+   * Método por defecto al cobrar: el más usado en las ventas pagadas de los últimos 30 días
+   * (mismo dato que Informes → métodos de pago). Si no hay datos o no hay permiso, efectivo.
+   */
+  const [mostUsedPaymentMethod, setMostUsedPaymentMethod] = useState('');
+  useEffect(() => {
+    let alive = true;
+    api.get('/reports/payment-methods')
+      .then((rows) => {
+        if (!alive || !Array.isArray(rows)) return;
+        const top = [...rows]
+          .filter((r) => r && r.payment_method && Number(r.count || 0) > 0)
+          .sort((a, b) => Number(b.count || 0) - Number(a.count || 0) || Number(b.total || 0) - Number(a.total || 0))[0];
+        setMostUsedPaymentMethod(top ? String(top.payment_method) : '');
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  /** Ref para que efectos con dependencias fijas (cuenta cliente) lean el valor vigente. */
+  const defaultCheckoutPaymentMethodRef = useRef('efectivo');
+  defaultCheckoutPaymentMethodRef.current = paymentOptions.some((opt) => opt.value === mostUsedPaymentMethod)
+    ? mostUsedPaymentMethod
+    : 'efectivo';
+  const defaultCheckoutPaymentMethod = () => defaultCheckoutPaymentMethodRef.current;
+
   const multiPaymentOptions = useMemo(
     () => orderMultiPaymentOptions(paymentOptions),
     [paymentOptions]
@@ -2557,7 +2596,8 @@ export default function POSPanel() {
       orders,
     });
     setShowBill(true);
-    setPaymentMethod('efectivo');
+    setPaymentMethod(defaultCheckoutPaymentMethod());
+    setCheckoutProductsOpen(Boolean(window.matchMedia?.('(min-width: 1024px)').matches));
     setAmountReceived('');
     setSplitMode(false);
     setSelectedOrderItemIds(collectAllOrderItemIds(orders));
@@ -3235,7 +3275,8 @@ export default function POSPanel() {
     setMesaDetailModalOpen(false);
     setSelectedTable(table);
     setShowBill(true);
-    setPaymentMethod('efectivo');
+    setPaymentMethod(defaultCheckoutPaymentMethod());
+    setCheckoutProductsOpen(Boolean(window.matchMedia?.('(min-width: 1024px)').matches));
     setAmountReceived('');
     setSplitMode(false);
     setSelectedOrderItemIds(collectAllOrderItemIds(table.orders));
@@ -6052,6 +6093,7 @@ export default function POSPanel() {
           clientCheckoutOpenedKeyRef.current = '';
           setDissolveUnionAfterCheckout(false);
           setShowBill(false);
+          setCheckoutProductsOpen(false);
           setAmountReceived('');
           setSplitMode(false);
           setSelectedOrderItemIds([]);
@@ -6082,13 +6124,44 @@ export default function POSPanel() {
       >
         {selectedTable && (
           <div className="flex flex-col flex-1 min-h-0 h-full overflow-hidden">
-            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4 overflow-hidden">
+            <div className={`flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4 overflow-hidden ${
+              !billingForm.enabled && !splitMode && !checkoutProductsOpen ? 'max-lg:grid-rows-[auto_minmax(0,1fr)]' : ''
+            }`}>
                 {/* Pedidos o formulario de facturación (reemplazo al activar emitir comprobante) */}
                 <div className="flex flex-col min-h-0 min-w-0 overflow-y-auto overscroll-contain scrollbar-thin pr-1">
                   <div className="rounded-xl border border-[color:var(--ui-border)] bg-[var(--ui-surface-2)]/70 backdrop-blur-md shadow-lg shadow-black/20 p-3 sm:p-4 flex flex-col gap-2">
                       {!billingForm.enabled ? (
                         <>
-                          <h3 className="text-base font-bold text-[var(--ui-body-text)] shrink-0">Productos</h3>
+                          {/* Productos y cliente GIT en una fila arriba (todos los dispositivos) */}
+                          <div className="flex items-stretch gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setCheckoutProductsOpen((v) => !v)}
+                              className="flex-1 min-w-0 flex items-center justify-between gap-2 rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-surface)] px-3 py-2 text-sm font-bold text-[var(--ui-body-text)]"
+                              aria-expanded={checkoutProductsOpen || splitMode}
+                            >
+                              <span>Productos</span>
+                              <span className="text-xs font-semibold text-[var(--ui-accent)]">
+                                {checkoutProductsOpen || splitMode ? 'Ocultar' : 'Ver'}
+                              </span>
+                            </button>
+                            {gitCardsEnabled && selectedTable ? (
+                              <button
+                                type="button"
+                                onClick={() => setGitClientesOpen(true)}
+                                className={`flex-1 min-w-0 truncate rounded-lg border px-3 py-2 text-xs font-semibold ${
+                                  gitCardByTable[selectedTable.id]
+                                    ? 'border-amber-300/70 bg-amber-50 text-amber-950'
+                                    : 'border-dashed border-amber-300/80 bg-amber-50/60 text-amber-800'
+                                }`}
+                              >
+                                {gitCardByTable[selectedTable.id]
+                                  ? gitCardByTable[selectedTable.id].name
+                                  : 'Asociar cliente GIT'}
+                              </button>
+                            ) : null}
+                          </div>
+                          <div className={`contents ${checkoutProductsOpen || splitMode ? '' : 'hidden'}`}>
                           {splitMode ? (
                             <>
                               <div className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-surface-2)]/50 px-2 py-1.5 shrink-0">
@@ -6236,6 +6309,7 @@ export default function POSPanel() {
                               )}
                             </>
                           )}
+                          </div>
                         </>
                       ) : (
                         <div className="flex flex-col gap-3">
@@ -6501,7 +6575,9 @@ export default function POSPanel() {
                       <button
                         type="button"
                         onClick={() => setGitClientesOpen(true)}
-                        className="w-full rounded-lg border border-dashed border-amber-300/80 bg-amber-50/60 px-3 py-2 text-left text-xs font-semibold text-amber-800 hover:bg-amber-50"
+                        className={`w-full rounded-lg border border-dashed border-amber-300/80 bg-amber-50/60 px-3 py-2 text-left text-xs font-semibold text-amber-800 hover:bg-amber-50 ${
+                          !billingForm.enabled ? 'hidden' : ''
+                        }`}
                       >
                         Asociar cliente GIT Cards (opcional)
                       </button>
@@ -6583,7 +6659,7 @@ export default function POSPanel() {
                         },
                         {
                           key: 'account',
-                          label: 'Agregar a cuenta',
+                          label: 'Cliente',
                           active: addToAccountEnabled,
                           disabled: false,
                           onClick: () => {
@@ -6621,7 +6697,7 @@ export default function POSPanel() {
                           className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                             b.active
                               ? 'border-[color:var(--ui-accent)] bg-[color-mix(in_srgb,var(--ui-accent)_14%,var(--ui-surface))] text-[var(--ui-body-text)]'
-                              : 'border-[color:var(--ui-border)] bg-[var(--ui-surface)] text-[var(--ui-body-text)] hover:bg-[var(--ui-surface-2)]'
+                              : 'border-[color:color-mix(in_srgb,var(--ui-accent)_45%,transparent)] bg-[var(--ui-surface)] text-[var(--ui-body-text)] hover:bg-[var(--ui-surface-2)]'
                           }`}
                         >
                           <span
@@ -6699,14 +6775,47 @@ export default function POSPanel() {
                         </p>
                       </div>
                     )}
-                    <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${addToAccountEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <div className={`grid grid-cols-1 gap-3 ${addToAccountEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
                       <div>
                         <label className="block text-xs font-medium text-[var(--ui-body-text)] mb-1">Paga con</label>
+                        {/* Efectivo: campo a mano + montos rápidos en una fila. */}
+                        {!multiPayEnabled && paymentMethod === 'efectivo' ? (
+                          <div className="grid grid-cols-4 gap-1.5 mb-1.5">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              inputMode="decimal"
+                              aria-label="Paga con (monto a mano)"
+                              className="input-field w-full min-w-0 !px-2 !py-2 text-xs text-center font-bold tabular-nums !border-[color:color-mix(in_srgb,var(--ui-accent)_45%,transparent)]"
+                              value={amountReceived}
+                              onChange={(e) => setAmountReceived(e.target.value)}
+                              placeholder="Otro"
+                            />
+                            {[
+                              ...suggestCashAmounts(payableTotal).map((n) => ({ key: `s${n}`, label: `S/ ${n}`, value: String(n) })),
+                              { key: 'exact', label: 'Completo', value: (Math.round(Number(payableTotal || 0) * 100) / 100).toFixed(2) },
+                            ].map((q) => (
+                              <button
+                                key={q.key}
+                                type="button"
+                                onClick={() => setAmountReceived(q.value)}
+                                className={`rounded-lg border px-1 py-2 text-xs font-bold tabular-nums ${
+                                  String(amountReceived) === q.value
+                                    ? 'border-[color:var(--ui-accent)] bg-[var(--ui-accent)] text-white'
+                                    : 'border-[color:color-mix(in_srgb,var(--ui-accent)_45%,transparent)] bg-[var(--ui-surface)] text-[var(--ui-body-text)]'
+                                }`}
+                              >
+                                {q.label}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
                         <input
                           type="number"
                           min="0"
                           step="0.01"
-                          className="input-field w-full"
+                          className={`input-field w-full ${!multiPayEnabled && paymentMethod === 'efectivo' ? 'hidden' : ''}`}
                           value={amountReceived}
                           onChange={(e) => setAmountReceived(e.target.value)}
                           placeholder="0.00"
@@ -6715,6 +6824,8 @@ export default function POSPanel() {
                       </div>
                       <div className="flex flex-col justify-center py-0.5 bg-transparent">
                         <p className="text-xs text-[var(--ui-muted)]">Vuelto</p>
+                        {/* «Falta» a la derecha del vuelto, en la misma línea. */}
+                        <div className="flex items-baseline justify-between gap-3">
                         <p className="text-lg font-extrabold text-[color:var(--ui-success)] tabular-nums">
                           {multiPayEnabled
                             ? formatCurrency(multiPayState.valid ? multiPayState.change : 0)
@@ -6725,6 +6836,7 @@ export default function POSPanel() {
                         {!multiPayEnabled && paymentMethod === 'efectivo' && receivedAmount < payableTotal && (
                           <p className="text-sm font-extrabold text-[color:var(--ui-danger)]">Falta: {formatCurrency(payableTotal - receivedAmount)}</p>
                         )}
+                        </div>
                       </div>
                     </div>
 
@@ -6767,24 +6879,40 @@ export default function POSPanel() {
                       </div>
                     )}
 
-                    <label className={`flex items-start gap-2 text-sm font-medium text-[var(--ui-body-text)] pt-1 border-t border-[color:var(--ui-border)] ${addToAccountEnabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
-                      <input
-                        type="checkbox"
-                        checked={billingForm.enabled}
-                        onChange={(e) => setBillingForm((prev) => (e.target.checked
-                          ? {
+                    {/* Botón simple; encendido muestra el tipo de comprobante con ✕ para quitarlo. */}
+                    <div className={`pt-1 ${addToAccountEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                      {!billingForm.enabled ? (
+                        <button
+                          type="button"
+                          disabled={addToAccountEnabled}
+                          onClick={() => setBillingForm((prev) => ({
                             ...prev,
                             enabled: true,
                             doc_type: 'nota_venta',
                             customer_doc_type: '0',
                             invoice_lines_mode: 'detallado',
-                          }
-                          : { ...prev, enabled: false }))}
-                        disabled={addToAccountEnabled}
-                        className="rounded border-[color:var(--ui-accent)] mt-0.5"
-                      />
-                      <span>Emitir Comprobante</span>
-                    </label>
+                          }))}
+                          className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[color:var(--ui-accent)] px-3 py-2.5 text-sm font-semibold text-[var(--ui-accent)]"
+                        >
+                          <MdAdd className="text-lg" /> Emitir comprobante
+                        </button>
+                      ) : (
+                        <div className="w-full flex items-center justify-between gap-2 rounded-lg border border-[color:var(--ui-accent)] bg-[var(--ui-accent)]/10 px-3 py-2 text-sm font-semibold text-[var(--ui-accent)]">
+                          <span className="flex items-center gap-1.5 min-w-0 truncate">
+                            <MdReceipt className="text-lg shrink-0" />
+                            {{ boleta: 'Boleta', factura: 'Factura', nota_venta: 'Nota de venta' }[billingForm.doc_type] || 'Comprobante'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setBillingForm((prev) => ({ ...prev, enabled: false }))}
+                            className="p-1 rounded-md hover:bg-[var(--ui-accent)]/15"
+                            aria-label="Quitar comprobante"
+                          >
+                            <MdClose className="text-lg" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
             </div>
