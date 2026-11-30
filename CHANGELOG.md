@@ -2,6 +2,12 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.10 — 2026-11-30
+
+- Hotelería: con Hotel activado en Mi empresa → Hotel, el maestro en vista de dueño ve «Hotel» en el menú y entra a `/admin/hoteleria`. Antes quedaba oculto porque Hotelería no está en el plan y la sesión del maestro no trae ese permiso. Si el permiso está negado a propósito, sigue oculto. El admin ya lo veía por su rol.
+- El aviso «Hotel no quedó guardado. Reinicie el servidor…» salía porque en el puerto 3001 corría la app instalada (del 13/11), anterior a `hotel_enabled`. Con el servidor del repo, «Activar» guarda bien. No hubo cambio de código para esto.
+- Pendiente: en el Dashboard de Hotelería, los íconos de las tarjetas tapan el título y el valor se corta («S…»). No se probó en tablet ni celular.
+
 ## 1.2.5.9 — 2026-11-30
 
 - Caja → modal «COBRAR MESA», con los mismos botones y funciones en PC, tablet y celular (solo cambia cómo se acomodan):

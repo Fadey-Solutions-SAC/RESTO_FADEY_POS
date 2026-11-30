@@ -98,6 +98,8 @@ export function hasModulePermission(user, moduleId) {
   if (user?.role === 'master_admin') {
     // En vista «como dueño» respeta el plan comercial; en panel maestro no aplica.
     if (user.permissions && typeof user.permissions === 'object') {
+      // Hotelería no está en el plan: la enciende hotel_enabled (Mi empresa → Hotel), salvo negación explícita.
+      if (moduleId === 'hoteleria') return !isPermissionExplicitlyDenied(user.permissions[moduleId]);
       return isPermissionEnabled(user.permissions[moduleId]);
     }
     return true;
