@@ -16,6 +16,7 @@ import {
   MdCreditCard, MdPeopleAlt, MdRestaurantMenu, MdLocalOffer,
   MdWarehouse, MdDeliveryDining, MdAssessment,
   MdInsights, MdStorefront, MdSettings, MdLogout, MdTableBar, MdGroups, MdKitchen, MdLocalBar, MdTouchApp, MdStars, MdHotel, MdSchool,
+  MdSpaceDashboard, MdBed, MdEventAvailable, MdPeople, MdMeetingRoom, MdPayments, MdCleaningServices, MdTune,
 } from 'react-icons/md';
 import { getProductionAreaIcon } from '../utils/productionAreaUi';
 import { useUiTheme } from '../theme/useUiTheme';
@@ -71,6 +72,19 @@ const ALMACEN_SUB_IDS = [
 const INFORMES_SUB_IDS = [
   'ventas', 'descuentos', 'productos', 'caja', 'compras', 'finanzas', 'facturacion', 'inventario',
 ];
+
+/** Ícono de cada módulo del grupo HOTELERÍA. */
+const HOTEL_SECTION_ICONS = {
+  dashboard: MdSpaceDashboard,
+  habitaciones: MdBed,
+  reservas: MdEventAvailable,
+  huespedes: MdPeople,
+  estadias: MdMeetingRoom,
+  cuentas: MdPayments,
+  limpieza: MdCleaningServices,
+  informes: MdAssessment,
+  configuracion: MdTune,
+};
 
 export default function Sidebar({ collapsed, isMobile = false, mobileOpen = false, onClose = () => {}, onToggleMenu = () => {} }) {
   const { t } = useTranslation('dashboard');
@@ -366,7 +380,21 @@ export default function Sidebar({ collapsed, isMobile = false, mobileOpen = fals
       .map((link, idx) => ({ link, idx, p: linkPriority(link) }))
       .sort((a, b) => a.p - b.p || a.idx - b.idx)
       .map((row) => row.link);
-  const navGroups = groupNavLinks(visibleLinks);
+  /** Hotel ya no despliega submódulos: cada sección es un módulo del grupo HOTELERÍA, con su ícono. */
+  const navLinks = visibleLinks.flatMap((link) => (link.moduleId !== 'hoteleria'
+    ? [link]
+    : HOTEL_SECTIONS.map((section) => ({
+      ...link,
+      to: `/admin/hoteleria?seccion=${section.id}`,
+      label: section.label,
+      icon: HOTEL_SECTION_ICONS[section.id] || MdHotel,
+      hotelSection: section.id,
+      isNew: false,
+    }))));
+  const navGroups = groupNavLinks(navLinks);
+  const currentHotelSection = location.pathname.startsWith('/admin/hoteleria')
+    ? (new URLSearchParams(location.search).get('seccion') || 'dashboard')
+    : '';
 
   const linkClass = ({ isActive }) =>
     `rf-nav-link ${isActive ? 'rf-nav-link--active' : ''}`;
@@ -465,12 +493,12 @@ export default function Sidebar({ collapsed, isMobile = false, mobileOpen = fals
                   ? '/admin/caja?view=cobrar'
                   : link.moduleId === 'informes'
                     ? '/admin/informes?view=ventas'
-                    : link.moduleId === 'hoteleria'
-                      ? '/admin/hoteleria?seccion=dashboard'
-                      : link.to
+                    : link.to
               }
               end={link.end}
-              className={linkHostsAttendanceQr(link) ? parentLinkClass(link) : linkClass}
+              className={link.hotelSection
+                ? () => `rf-nav-link ${currentHotelSection === link.hotelSection ? 'rf-nav-link--active' : ''}`
+                : (linkHostsAttendanceQr(link) ? parentLinkClass(link) : linkClass)}
               title={link.label}
               onClick={(e) => {
                 // Menú colapsado: no hay sublista visible → navegar al destino por defecto.
@@ -507,11 +535,6 @@ export default function Sidebar({ collapsed, isMobile = false, mobileOpen = fals
                   setIsInformesExpanded((prev) => !prev);
                   return;
                 }
-                if (link.moduleId === 'hoteleria') {
-                  e.preventDefault();
-                  setIsHotelExpanded((prev) => !prev);
-                  return;
-                }
                 if (link.moduleId === 'tiempo_trabajado') {
                   e.preventDefault();
                   setIsHrExpanded((prev) => !prev);
@@ -539,7 +562,7 @@ export default function Sidebar({ collapsed, isMobile = false, mobileOpen = fals
               }}
             >
               <link.icon className="text-lg flex-shrink-0" />
-              {!isCollapsed && <span className="whitespace-nowrap leading-snug">{link.label}</span>}
+              {!isCollapsed && <span className={`${link.hotelSection ? 'whitespace-normal' : 'whitespace-nowrap'} leading-snug`}>{link.label}</span>}
               {!isCollapsed && link.isNew && <span className="ml-auto px-1.5 py-0.5 rounded text-[10px] font-bold bg-cyan-500 text-white">NUEVO</span>}
             </NavLink>
 
@@ -642,24 +665,6 @@ export default function Sidebar({ collapsed, isMobile = false, mobileOpen = fals
               </div>
             )}
 
-            {!isCollapsed && link.moduleId === 'hoteleria' && isHotelExpanded && (
-              <div className="mt-1 ml-8 space-y-0.5">
-                {HOTEL_SECTIONS.map((option) => (
-                  <NavLink
-                    key={option.id}
-                    to={`/admin/hoteleria?seccion=${option.id}`}
-                    className={() => {
-                      const current = new URLSearchParams(location.search).get('seccion') || 'dashboard';
-                      const selected = location.pathname.startsWith('/admin/hoteleria') && current === option.id;
-                      return `rf-nav-sublink !whitespace-normal leading-snug ${selected ? 'rf-nav-sublink--active' : ''}`;
-                    }}
-                    onClick={() => { if (isMobile) onClose(); }}
-                  >
-                    {option.label}
-                  </NavLink>
-                ))}
-              </div>
-            )}
           </div>
             ))}
           </div>

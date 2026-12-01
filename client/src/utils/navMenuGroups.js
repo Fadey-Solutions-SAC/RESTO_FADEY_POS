@@ -14,7 +14,14 @@ export const NAV_MENU_GROUPS = [
     id: 'operacion',
     title: 'OPERACIÓN',
     subtitle: 'Herramientas para la atención y el funcionamiento diario del restaurante',
-    moduleIds: ['caja', 'mesas', 'produccion', 'cocina', 'bar', 'delivery', 'hoteleria', 'reservas', 'auto_pedido'],
+    moduleIds: ['caja', 'mesas', 'produccion', 'cocina', 'bar', 'delivery', 'reservas', 'auto_pedido'],
+  },
+  {
+    id: 'hoteleria',
+    title: 'HOTELERÍA',
+    subtitle: 'Habitaciones, reservas, huéspedes y cobros del hotel',
+    // Cada submódulo de Hotel va como módulo propio (mismo moduleId y permiso; se muestra solo con Hotel activado).
+    moduleIds: ['hoteleria'],
   },
   {
     id: 'comercial',

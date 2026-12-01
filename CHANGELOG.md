@@ -2,6 +2,10 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.15 — 2026-11-30
+
+- Menú lateral: Hotelería pasa a ser un grupo propio, como Operación, con título «HOTELERÍA» y su resumen, entre Operación y Gestión comercial. Sus submódulos (Dashboard, Habitaciones, Reservas, Huéspedes, Estadías y recepción, Cuentas y cobros, Limpieza y mantenimiento, Informes y Configuración) son ahora módulos con su ícono, y ya no se despliegan bajo «Hotel». El grupo solo aparece con Hotel activado y con el permiso Hotelería, como antes. La ruta sigue siendo `/admin/hoteleria?seccion=`.
+
 ## 1.2.5.14 — 2026-11-30
 
 - Hotelería → Dashboard con la misma estructura que el Escritorio del restaurante (`HotelDashboard.jsx`):
