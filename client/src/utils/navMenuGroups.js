@@ -32,7 +32,7 @@ export const NAV_MENU_GROUPS = [
     id: 'administracion',
     title: 'ADMINISTRACIÓN',
     subtitle: 'Configuración general y gestión interna del restaurante',
-    moduleIds: ['mi_restaurant', 'tiempo_trabajado', 'configuracion'],
+    moduleIds: ['mi_restaurant', 'academia', 'tiempo_trabajado', 'configuracion'],
   },
 ];
 

@@ -1538,6 +1538,23 @@ async function initDatabase() {
       /* la columna ya existe */
     }
 
+    /** Academia: videos de YouTube que se reproducen dentro del sistema. */
+    db.run(`
+      CREATE TABLE IF NOT EXISTS academy_videos (
+        id TEXT PRIMARY KEY,
+        youtube_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        module_key TEXT DEFAULT 'primeros_pasos',
+        sort_order INTEGER DEFAULT 0,
+        active INTEGER DEFAULT 1,
+        created_by TEXT DEFAULT '',
+        restaurant_id TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now'))
+      )
+    `);
+
     db.run(`
       CREATE TABLE IF NOT EXISTS hotel_room_types (
         id TEXT PRIMARY KEY,

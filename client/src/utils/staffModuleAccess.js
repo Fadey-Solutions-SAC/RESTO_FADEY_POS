@@ -22,6 +22,8 @@ export const ADMIN_MODULE_PATHS = [
   { path: '/admin/indicadores', moduleId: 'indicadores', roles: ['admin'] },
   { path: '/admin/informes', moduleId: 'informes', roles: ['admin'] },
   { path: '/admin/mi-restaurant', moduleId: 'mi_restaurant', roles: ['admin', 'master_admin'] },
+  /** Academia: videos de capacitación para todo el personal; no entra al catálogo de planes. */
+  { path: '/admin/academia', moduleId: 'academia', roles: ['admin', 'cajero', 'mozo', 'recepcionista', 'produccion', 'cocina', 'bar', 'master_admin'] },
   { path: '/admin/tiempo-trabajado', moduleId: 'tiempo_trabajado', roles: ['admin'] },
   { path: '/admin/configuracion', moduleId: 'configuracion', roles: ['admin'] },
 ];
@@ -100,6 +102,8 @@ export function hasModulePermission(user, moduleId) {
     if (user.permissions && typeof user.permissions === 'object') {
       // Hotelería no está en el plan: la enciende hotel_enabled (Mi empresa → Hotel), salvo negación explícita.
       if (moduleId === 'hoteleria') return !isPermissionExplicitlyDenied(user.permissions[moduleId]);
+      // Academia tampoco está en el plan: la ve siempre, salvo negación explícita.
+      if (moduleId === 'academia') return !isPermissionExplicitlyDenied(user.permissions[moduleId]);
       return isPermissionEnabled(user.permissions[moduleId]);
     }
     return true;
@@ -162,7 +166,7 @@ export function canAccessStaffModule(user, { moduleId, roles } = {}) {
       }
       return false;
     }
-    return moduleId === 'mi_restaurant' || !moduleId;
+    return moduleId === 'mi_restaurant' || moduleId === 'academia' || !moduleId;
   }
   if (isOwnRoleStation(user, moduleId)) return true;
   if (moduleId && typeof user.permissions === 'object' && user.permissions != null) {

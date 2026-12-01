@@ -2,6 +2,15 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.13 — 2026-11-30
+
+- Nuevo módulo Academia (`/admin/academia`): en el menú, ADMINISTRACIÓN, justo después de Mi empresa, con la etiqueta «NUEVO». Videos de YouTube que se reproducen dentro del sistema (reproductor incrustado de `youtube-nocookie.com`), sin salir a youtube.com.
+- Trae de fábrica los 23 tutoriales «Resto Fadey» del canal de Fadey (`server/academyDefaultVideos.js`), en orden del 1 al 23 y agrupados como el menú: Primeros pasos, Operación, Gestión comercial, Control y análisis, Administración, Pix y equipo y Lo que ve el cliente. Los 23 se pasaron a «Oculto» en YouTube para que se vean sin la cuenta del canal.
+- Pantalla: buscador, filtros por grupo, reproductor grande y lista con miniaturas; al tocar un video se reproduce ahí mismo. Mismos botones en PC, tablet y celular; en tablet y celular va en una columna.
+- El admin y el maestro pueden agregar videos pegando el enlace de YouTube (watch, youtu.be, shorts, embed o live), editarlos, cambiar el orden y quitarlos. Los ve todo el personal (cajero, mozo, producción, recepcionista).
+- Datos: tabla nueva `academy_videos` y API nueva `/api/academy`. No se tocaron tablas existentes.
+- Pendiente: no se probó con sesión de cajero, mozo o producción (sin contraseñas de prueba), ni en la app de escritorio. Configuración no tiene un interruptor para ocultar Academia a un usuario. No se muestra la duración del video (YouTube no la da sin clave de API).
+
 ## 1.2.5.12 — 2026-11-30
 
 - Hotelería → Dashboard con aspecto más formal y con color: los seis cuadros con íconos grandes pasan a indicadores con fondo suave, franja superior y texto en el color de su estado (verde disponibles, ámbar ocupadas, azul reservadas, gris mantenimiento, violeta por cobrar, turquesa cobrado hoy). La cifra se ve completa (ya no se corta en «S…») y lleva un dato de apoyo (ocupación %, próxima llegada, cuentas, salidas del día).

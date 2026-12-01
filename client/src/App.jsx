@@ -35,6 +35,7 @@ import EncuestaPublica from './pages/public/EncuestaPublica';
 import HotelPublicBooking from './pages/public/HotelPublicBooking';
 import FirmarContratoMovil from './pages/public/FirmarContratoMovil';
 import MiRestaurant from './pages/admin/MiRestaurant';
+import Academia from './pages/admin/Academia';
 import Settings from './pages/admin/Settings';
 import HrModule from './pages/admin/HrModule';
 import HrAttendanceKiosk from './pages/admin/HrAttendanceKiosk';
@@ -265,6 +266,7 @@ function AppRoutes({ user }) {
         <Route path="fidelizacion" element={<ProtectedRoute roles={['admin', 'cajero']} moduleId="fidelizacion"><Fidelizacion /></ProtectedRoute>} />
         <Route path="comprobantes-emitidos" element={<Navigate to="/admin/informes?seccion=facturacion" replace />} />
         <Route path="mi-restaurant" element={<ProtectedRoute roles={['admin', 'master_admin']} moduleId="mi_restaurant"><MiRestaurant /></ProtectedRoute>} />
+        <Route path="academia" element={<ProtectedRoute roles={['admin', 'cajero', 'mozo', 'recepcionista', 'produccion', 'cocina', 'bar', 'master_admin']} moduleId="academia"><Academia /></ProtectedRoute>} />
         <Route path="configuracion" element={<ProtectedRoute roles={['admin']} moduleId="configuracion"><Settings /></ProtectedRoute>} />
       </Route>
 

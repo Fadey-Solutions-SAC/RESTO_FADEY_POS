@@ -15,7 +15,7 @@ import {
   MdDashboard, MdAttachMoney, MdPointOfSale, MdEventSeat,
   MdCreditCard, MdPeopleAlt, MdRestaurantMenu, MdLocalOffer,
   MdWarehouse, MdDeliveryDining, MdAssessment,
-  MdInsights, MdStorefront, MdSettings, MdLogout, MdTableBar, MdGroups, MdKitchen, MdLocalBar, MdTouchApp, MdStars, MdHotel,
+  MdInsights, MdStorefront, MdSettings, MdLogout, MdTableBar, MdGroups, MdKitchen, MdLocalBar, MdTouchApp, MdStars, MdHotel, MdSchool,
 } from 'react-icons/md';
 import { getProductionAreaIcon } from '../utils/productionAreaUi';
 import { useUiTheme } from '../theme/useUiTheme';
@@ -43,6 +43,7 @@ const SIDEBAR_LINK_META = {
   indicadores: { icon: MdInsights, labelKey: 'nav.indicadores' },
   fidelizacion: { icon: MdStars, labelKey: 'nav.fidelizacion' },
   mi_restaurant: { icon: MdStorefront, labelKey: 'nav.mi_restaurant' },
+  academia: { icon: MdSchool, labelKey: 'nav.academia', isNew: true },
   tiempo_trabajado: { icon: MdGroups, labelKey: 'nav.tiempo_trabajado' },
   configuracion: { icon: MdSettings, labelKey: 'nav.configuracion' },
 };
@@ -185,6 +186,7 @@ export default function Sidebar({ collapsed, isMobile = false, mobileOpen = fals
           roles: row.roles,
           moduleId: row.moduleId,
           moduleIds: row.moduleIds,
+          isNew: Boolean(meta.isNew),
         });
       }
       // Asistencia QR: admin bajo RR. HH.; otros roles bajo su módulo operativo (ver submenús abajo).
@@ -538,6 +540,7 @@ export default function Sidebar({ collapsed, isMobile = false, mobileOpen = fals
             >
               <link.icon className="text-lg flex-shrink-0" />
               {!isCollapsed && <span className="whitespace-nowrap leading-snug">{link.label}</span>}
+              {!isCollapsed && link.isNew && <span className="ml-auto px-1.5 py-0.5 rounded text-[10px] font-bold bg-cyan-500 text-white">NUEVO</span>}
             </NavLink>
 
             {!isCollapsed && link.moduleId === 'tiempo_trabajado' && isHrExpanded && (
