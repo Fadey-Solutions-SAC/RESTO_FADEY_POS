@@ -2,6 +2,16 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.14 — 2026-11-30
+
+- Hotelería → Dashboard con la misma estructura que el Escritorio del restaurante (`HotelDashboard.jsx`):
+  - Monitoreo en vivo con tarjetas compactas como las del Escritorio, una por área y con su botón «Ir a…»: Recepción (cobrado hoy), Ocupación (ocupadas / total y %), Llegadas de hoy, Salidas de hoy (y por cobrar) y Limpieza. Debajo, en casa, reservas y libres.
+  - Alertas del hotel: salidas vencidas (sigue ocupada después de su fecha), reservas que llegan hoy sin ingreso y reservas web sin confirmar.
+  - Periodo Semana / Mes / Todos, gráfico de ingresos por día (por mes en «Todos») y tarjetas de hospedaje, consumos, noches vendidas, tarifa promedio por noche, descuentos y adelantos cobrados, con la variación frente al periodo anterior.
+  - Top habitaciones y métodos de pago (reparte el pago dividido por método). Al final siguen Próximos ingresos, Próximas salidas y Cuentas pendientes.
+- `GET /api/reports/hoteleria`: cada fila trae además `payment_method`, `payment_breakdown` y `advance_paid`.
+- Pendiente: el servidor del 3001 lo levantó otra sesión y no se reinició; hasta reiniciarlo, «Métodos de pago» muestra todo como efectivo y «Adelantos cobrados» en 0.
+
 ## 1.2.5.13 — 2026-11-30
 
 - Nuevo módulo Academia (`/admin/academia`): en el menú, ADMINISTRACIÓN, justo después de Mi empresa, con la etiqueta «NUEVO». Videos de YouTube que se reproducen dentro del sistema (reproductor incrustado de `youtube-nocookie.com`), sin salir a youtube.com.

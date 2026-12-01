@@ -7,6 +7,7 @@ import HotelRoomQrModal from '../../components/hotel/HotelRoomQrModal';
 import HotelRoomAccountModal from '../../components/hotel/HotelRoomAccountModal';
 import HotelBookingsPanel from '../../components/hotel/HotelBookingsPanel';
 import HotelCheckoutModal from '../../components/hotel/HotelCheckoutModal';
+import HotelDashboard from '../../components/hotel/HotelDashboard';
 import HotelReportSection from '../../components/admin/HotelReportSection';
 import { resolveHotelSection } from '../../components/hotel/hotelNav';
 import { useAuth } from '../../context/AuthContext';
@@ -394,15 +395,7 @@ export default function Hoteleria() {
       </div>
 
       {section === 'dashboard' ? (
-        <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            <KpiCell label="Disponibles" tone="emerald" value={counts.available} sub={`${pct(counts.available, rooms.length)}% del total`} />
-            <KpiCell label="Ocupadas" tone="amber" value={counts.occupied} sub={`Ocupación ${pct(counts.occupied, rooms.length)}%`} />
-            <KpiCell label="Reservadas" tone="sky" value={counts.reserved} sub={upcomingIn[0] ? `Próx. ${shortDate(upcomingIn[0].check_in)}` : 'Sin llegadas'} />
-            <KpiCell label="Mantenimiento" tone="slate" value={counts.maintenance} sub={counts.maintenance ? 'Por habilitar' : 'Todo habilitado'} />
-            <KpiCell label="Por cobrar" tone="violet" value={money(counts.due)} sub={`${dueAll.length} cuenta(s)`} />
-            <KpiCell label="Cobrado hoy" tone="teal" value={dayIncome == null ? '—' : money(dayIncome)} sub={`${dayCheckouts} salida(s)`} />
-          </div>
+        <HotelDashboard rooms={rooms} activeBookings={activeBookings} today={today} openSection={openSection}>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
             <DashPanel title="Próximos ingresos" tone="sky" badge={upcomingIn.length}>
               {upcomingIn.length === 0 ? <p className="px-3.5 py-3 text-sm text-[var(--ui-muted)]">No hay reservas por llegar.</p> : upcomingIn.map((row) => (
@@ -432,7 +425,7 @@ export default function Hoteleria() {
               ) : null}
             </DashPanel>
           </div>
-        </>
+        </HotelDashboard>
       ) : null}
 
       {section === 'reservas' && canHotelDesk ? <HotelBookingsPanel isAdmin={isAdmin} onChanged={load} /> : null}

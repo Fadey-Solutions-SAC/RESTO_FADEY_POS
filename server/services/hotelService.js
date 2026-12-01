@@ -691,7 +691,7 @@ function buildHotelReport(user, query = {}) {
   const mine = role === 'cajero' ? staffCajaId(user) : '';
 
   const stays = queryAll(
-    `SELECT s.*, o.order_number, o.subtotal, o.discount, o.total, o.payment_status, o.payment_method,
+    `SELECT s.*, o.order_number, o.subtotal, o.discount, o.total, o.payment_status, o.payment_method, o.payment_breakdown,
             o.paid_at, o.status AS order_status, o.sale_document_number, o.cash_register_id, o.created_at AS order_created_at
      FROM hotel_stays s
      JOIN orders o ON o.id = s.order_id
@@ -747,6 +747,9 @@ function buildHotelReport(user, query = {}) {
       status_key: status.key,
       status_label: status.label,
       payment_label: status.key === 'open' ? '' : (PAYMENT_LABELS[String(stay.payment_method || '').toLowerCase()] || stay.payment_method || ''),
+      payment_method: status.key === 'open' ? '' : String(stay.payment_method || ''),
+      payment_breakdown: status.key === 'open' ? '' : String(stay.payment_breakdown || ''),
+      advance_paid: round2(stay.advance_paid || 0),
       paid_at: stay.paid_at || '',
       order_number: stay.order_number,
       sale_document_number: stay.sale_document_number || '',
