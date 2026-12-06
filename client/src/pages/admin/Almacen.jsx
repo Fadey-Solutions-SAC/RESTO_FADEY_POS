@@ -16,6 +16,7 @@ import LogisticaKardexModule from '../../components/LogisticaKardexModule';
 import InsumoCreateModal from '../../components/InsumoCreateModal';
 import InventoryExpensesDashboard from '../../components/admin/InventoryExpensesDashboard';
 import DownloadExcelTxtButtons from '../../components/admin/DownloadExcelTxtButtons';
+import RequirementWorkspace from '../../components/admin/RequirementWorkspace';
 import { formatCatalogNameInput } from '../../utils/catalogNameFormat';
 import {
   isUnidadUm,
@@ -406,13 +407,6 @@ export default function Almacen() {
   const [showInsumoModal, setShowInsumoModal] = useState(false);
   const [editingInsumo, setEditingInsumo] = useState(null);
   const [showWarehouseModal, setShowWarehouseModal] = useState(false);
-  const [showRequirementModal, setShowRequirementModal] = useState(false);
-  /** '' = todas (+ kardex); id de categoría = solo productos de almacén de esa categoría */
-  const [requirementCategoryId, setRequirementCategoryId] = useState('');
-  const [requirementSource, setRequirementSource] = useState('non_transformed');
-  const [requirementInsumoClase, setRequirementInsumoClase] = useState('');
-  /** low_stock = bajo mínimo; all_catalog = todos los no transformables (filtrables por categoría) */
-  const [selectedRequirementIds, setSelectedRequirementIds] = useState([]);
   const [latestRequirement, setLatestRequirement] = useState(null);
   const [receptionForm, setReceptionForm] = useState({});
   const [receptionExtraLines, setReceptionExtraLines] = useState([]);
@@ -432,6 +426,14 @@ export default function Almacen() {
   /** Filas marcadas para incluir en el registro de recepción (`req:productId` | `extra:lineId`). */
   const [receptionSelectedKeys, setReceptionSelectedKeys] = useState([]);
   const [receptionSubmitting, setReceptionSubmitting] = useState(false);
+  /** Compra (como Punto Fadey): proveedor, documento y pago al proveedor. */
+  const [suppliers, setSuppliers] = useState([]);
+  const [receptionSupplierId, setReceptionSupplierId] = useState('');
+  const [receptionNewSupplier, setReceptionNewSupplier] = useState('');
+  const [receptionDocument, setReceptionDocument] = useState('');
+  const [receptionPayMode, setReceptionPayMode] = useState('full');
+  const [receptionPayMethod, setReceptionPayMethod] = useState('cash');
+  const [receptionPayAmount, setReceptionPayAmount] = useState('');
   const [expenseHistory, setExpenseHistory] = useState([]);
   const [expenseEditGroupId, setExpenseEditGroupId] = useState(null);
   const [expenseEditDraft, setExpenseEditDraft] = useState({});
@@ -604,13 +606,20 @@ export default function Almacen() {
     const loadViewData = async () => {
       try {
         if (activeView === 'recepcion') {
-          const requirement = await api.get('/inventory/requirements/latest?status=pending');
+          const [requirement, supplierList] = await Promise.all([
+            api.get('/inventory/requirements/latest?status=pending'),
+            api.get('/inventory/suppliers').catch(() => []),
+          ]);
+          setSuppliers(Array.isArray(supplierList) ? supplierList : []);
           setLatestRequirement(requirement);
           const nextForm = {};
           (requirement?.items || []).forEach(item => {
+            const isInsumo = item.item_type === 'insumo';
             nextForm[item.product_id] = {
               quantity: receptionNumberFromQty(item.suggested_qty),
-              unit_cost: receptionNumberFromQty(item.unit_cost),
+              // El costo parte del último costo conocido; se corrige si cambió.
+              unit_cost: receptionNumberFromQty(Number(item.unit_cost) > 0 ? item.unit_cost : item.last_cost),
+              sale_price: isInsumo ? '' : receptionNumberFromQty(item.price),
               warehouse_id: item.warehouse_id || '',
             };
           });
@@ -723,54 +732,6 @@ export default function Almacen() {
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, [nonTransformedProducts]);
-
-  const requirementListForModal = useMemo(() => {
-    if (requirementSource === 'insumos') {
-      return (kardexInsumos || [])
-        .filter((i) => Number(i.activo) !== 0)
-        .filter((i) => {
-          if (!requirementInsumoClase) return true;
-          const clase = String(i.insumo_clase || 'directo').toLowerCase() === 'doble' ? 'doble' : 'directo';
-          return clase === requirementInsumoClase;
-        })
-        .map((i) => {
-          const porUnidad = isUnidadUm(i.unidad_medida);
-          const uAct = insumoStockEnUnidades(i);
-          const sAct = Number(i.stock_actual) || 0;
-          const clase = String(i.insumo_clase || 'directo').toLowerCase() === 'doble' ? 'doble' : 'directo';
-          return {
-            id: i.id,
-            name: i.nombre,
-            stock: porUnidad ? uAct : sAct,
-            min_stock: porUnidad ? (Number(i.minimo_unidades) || 0) : (Number(i.stock_minimo) || 0),
-            minimo: porUnidad ? (Number(i.minimo_unidades) || 0) : (Number(i.stock_minimo) || 0),
-            isKardex: true,
-            kardexPorU: porUnidad,
-            umed: String(i.unidad_medida || 'kg').replace(/[0-9]/g, '').trim() || 'kg',
-            category_name: clase === 'doble' ? 'Insumos dobles' : 'Insumos directos',
-            insumo_clase: clase,
-          };
-        })
-        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es'));
-    }
-    let list = nonTransformedProducts;
-    if (requirementCategoryId) {
-      list = list.filter((p) => {
-        if (requirementCategoryId === '__none__') return !String(p.category_id || '').trim();
-        return String(p.category_id || '') === requirementCategoryId;
-      });
-    }
-    return list
-      .map((p) => ({
-        id: p.id,
-        name: p.name,
-        stock: p.stock,
-        min_stock: p.min_stock,
-        category_name: p.category_name || 'Sin categoría',
-        isKardex: false,
-      }))
-      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es'));
-  }, [requirementSource, requirementCategoryId, requirementInsumoClase, kardexInsumos, nonTransformedProducts]);
 
   const productsForSelectedWarehouse = isAllWarehousesView(selectedWarehouseView)
     ? scopedProducts
@@ -1190,109 +1151,6 @@ export default function Almacen() {
     }
   };
 
-  const openNewRequirement = () => {
-    if (!requirementListForModal.length) {
-      toast.error(
-        requirementSource === 'insumos'
-          ? (requirementInsumoClase
-            ? 'No hay insumos de esa subdivisión'
-            : 'No hay insumos activos')
-          : (requirementCategoryId
-            ? 'No hay productos no transformables en la categoría seleccionada'
-            : 'No hay productos no transformables activos'),
-      );
-      return;
-    }
-    setSelectedRequirementIds(requirementListForModal.map((p) => p.id));
-    setShowRequirementModal(true);
-  };
-
-  const toggleRequirementItem = (productId) => {
-    setSelectedRequirementIds(prev => (
-      prev.includes(productId)
-        ? prev.filter(id => id !== productId)
-        : [...prev, productId]
-    ));
-  };
-
-  const downloadRequirementTemplate = async () => {
-    if (!selectedRequirementIds.length) {
-      toast.error('Selecciona al menos un producto');
-      return;
-    }
-    try {
-      const pIds = selectedRequirementIds.filter((id) => {
-        const row = requirementListForModal.find((x) => x.id === id);
-        return row && !row.isKardex;
-      });
-      const inIds = selectedRequirementIds.filter((id) => {
-        const row = requirementListForModal.find((x) => x.id === id);
-        return row && row.isKardex;
-      });
-      const requirement = await api.post('/inventory/requirements/low-stock', {
-        product_ids: requirementSource === 'insumos' ? [] : pIds,
-        insumo_ids: requirementSource === 'insumos' ? inIds : [],
-        category_id: requirementSource === 'non_transformed' ? (requirementCategoryId || undefined) : undefined,
-        insumo_clase: requirementSource === 'insumos' ? (requirementInsumoClase || undefined) : undefined,
-        source: requirementSource,
-      });
-      setLatestRequirement(requirement);
-      const nextForm = {};
-      (requirement.items || []).forEach(item => {
-        nextForm[item.product_id] = {
-          quantity: receptionNumberFromQty(item.suggested_qty),
-          unit_cost: '',
-          warehouse_id: item.warehouse_id || '',
-        };
-      });
-      setReceptionForm(nextForm);
-      setReceptionSelectedKeys((requirement.items || []).map((item) => receptionReqKey(item.product_id)));
-
-      const productById = new Map(nonTransformedProducts.map((p) => [p.id, p]));
-      const rows = (requirement.items || []).map((p) => {
-        const suggested = Math.max(0, Number(p.suggested_qty || 0));
-        const src = productById.get(p.product_id);
-        const minStock = effectiveProductMinStock(src?.min_stock ?? p.min_stock);
-        return [
-          p.product_name || '',
-          p.category_name || 'Sin categoría',
-          String(Number(p.current_stock || 0)),
-          String(minStock),
-          String(suggested),
-          String(Number(p.price || 0)),
-          '',
-        ];
-      });
-      const header = [
-        'Producto',
-        'Categoría',
-        'Stock actual',
-        'Stock mínimo',
-        'Cantidad sugerida',
-        'Precio unitario',
-        'Observación',
-      ];
-      const escapeCsv = (value) => `"${String(value || '').replace(/"/g, '""')}"`;
-      const csvContent = [header, ...rows]
-        .map(cols => cols.map(escapeCsv).join(','))
-        .join('\n');
-      const blob = new Blob([`\uFEFF${csvContent}`], { type: 'text/csv;charset=utf-8;' });
-      const date = new Date().toISOString().slice(0, 10);
-      const scopeLabel = requirementSource === 'insumos' ? 'insumos' : 'no-transformables';
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `requerimiento-${scopeLabel}-${date}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(link.href);
-      setShowRequirementModal(false);
-      toast.success('Plantilla descargada y requerimiento guardado');
-    } catch (err) {
-      toast.error(err.message || 'No se pudo generar requerimiento');
-    }
-  };
-
   const deletePendingRequirement = async () => {
     if (!latestRequirement?.id) return;
     if (latestRequirement.status !== 'pending') {
@@ -1329,6 +1187,10 @@ export default function Almacen() {
     setReceptionExtraLines([]);
     setReceptionSelectedKeys([]);
     setReceptionNotes('');
+    setReceptionDocument('');
+    setReceptionNewSupplier('');
+    setReceptionPayMode('full');
+    setReceptionPayAmount('');
   };
 
   const registerReception = async () => {
@@ -1359,6 +1221,7 @@ export default function Almacen() {
           warehouse_id: draft.warehouse_id || item.warehouse_id || '',
           quantity: Number(draft.quantity || 0),
           unit_cost: Number(draft.unit_cost || 0),
+          sale_price: draft.sale_price !== '' && draft.sale_price != null ? Number(draft.sale_price) : undefined,
         };
       })
       .filter(item => item.quantity > 0);
@@ -1370,6 +1233,7 @@ export default function Almacen() {
       warehouse_id: line.warehouse_id || principalWarehouse?.id || '',
       quantity: Number(line.quantity || 0),
       unit_cost: Number(line.unit_cost || 0),
+      sale_price: line.lineKind === 'product' && line.sale_price ? Number(line.sale_price) : undefined,
     })).filter((item) => item.quantity > 0);
 
     const payloadItems = [...payloadFromReq, ...payloadExtra];
@@ -1384,19 +1248,35 @@ export default function Almacen() {
       return;
     }
 
+    if (receptionPayMode === 'partial' && !(Number(receptionPayAmount) > 0)) {
+      toast.error('Indica el monto del adelanto', { duration: 3000 });
+      return;
+    }
+
     setReceptionSubmitting(true);
     try {
       const result = await api.post('/inventory/receptions/receive', {
         requirement_id: latestRequirement.id,
         notes: receptionNotes,
         purchase_date: receptionPurchaseDate,
+        supplier_id: receptionSupplierId === '__new__' ? '' : receptionSupplierId,
+        supplier_name: receptionSupplierId === '__new__' ? receptionNewSupplier.trim() : '',
+        document_number: receptionDocument.trim(),
+        pay_mode: receptionPayMode,
+        pay_method: receptionPayMethod,
+        pay_amount: receptionPayMode === 'partial' ? receptionPayAmount : undefined,
         items: payloadItems,
       });
       toast.dismiss();
       clearReceptionWorkspace();
+      const pending = Number(result?.pending_amount || 0);
       toast.success(
-        result?.already_received ? 'Recepción ya registrada' : 'Recepción registrada',
-        { duration: 3000 }
+        result?.already_received
+          ? 'Recepción ya registrada'
+          : pending > 0
+            ? `Recepción registrada · por pagar ${formatCurrency(pending)}`
+            : 'Recepción registrada',
+        { duration: 3500 }
       );
       try {
         const expenses = await api.get('/inventory/expenses');
@@ -1491,6 +1371,19 @@ export default function Almacen() {
     setReceptionSelectedKeys((prev) => prev.filter((k) => k !== receptionExtraKey(lineId)));
   };
 
+  const receptionGrandTotal = (() => {
+    const fromReq = (latestRequirement?.items || [])
+      .filter((item) => isReceptionRowSelected(receptionReqKey(item.product_id)))
+      .reduce((sum, item) => {
+        const row = receptionForm[item.product_id] || {};
+        return sum + (Number(row.quantity || 0) * Number(row.unit_cost || 0));
+      }, 0);
+    const fromExtra = receptionExtraLines
+      .filter((line) => isReceptionRowSelected(receptionExtraKey(line.lineId)))
+      .reduce((sum, line) => sum + (Number(line.quantity || 0) * Number(line.unit_cost || 0)), 0);
+    return Math.round((fromReq + fromExtra) * 100) / 100;
+  })();
+
   const calcReceptionTotal = (productId) => {
     const row = receptionForm[productId] || {};
     const qty = Number(row.quantity || 0);
@@ -1505,61 +1398,15 @@ export default function Almacen() {
       <>
       <div>
         {activeView === 'requerimiento' && (
-          <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-            <h3 className="font-bold rf-section-title mb-4">Requerimiento interno</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 max-w-2xl">
-              <div>
-                <label className="block text-sm font-medium text-[var(--ui-body-text)] mb-1">Qué pedir</label>
-                <select
-                  value={requirementSource}
-                  onChange={(e) => {
-                    setRequirementSource(e.target.value);
-                    setRequirementCategoryId('');
-                    setRequirementInsumoClase('');
-                  }}
-                  className="input-field w-full"
-                >
-                  <option value="non_transformed">No transformables</option>
-                  <option value="insumos">Insumos</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-[var(--ui-body-text)] mb-1">
-                  {requirementSource === 'insumos' ? 'Subdivisión de insumos' : 'Categoría'}
-                </label>
-                {requirementSource === 'insumos' ? (
-                  <select
-                    value={requirementInsumoClase}
-                    onChange={(e) => setRequirementInsumoClase(e.target.value)}
-                    className="input-field w-full"
-                  >
-                    <option value="">Todos los insumos</option>
-                    <option value="directo">Insumos directos</option>
-                    <option value="doble">Insumos dobles</option>
-                  </select>
-                ) : (
-                  <select
-                    value={requirementCategoryId}
-                    onChange={(e) => setRequirementCategoryId(e.target.value)}
-                    className="input-field w-full"
-                  >
-                    <option value="">Todas las categorías</option>
-                    {requirementCategoryOptions.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
-            </div>
-            <p className="text-xs text-[var(--ui-muted)] mb-4">
-              {requirementSource === 'insumos'
-                ? `${requirementListForModal.length} insumo(s) en el filtro`
-                : `${requirementListForModal.length} producto(s) no transformable(s) en el filtro`}
-            </p>
-            <button className="btn-primary" onClick={openNewRequirement}>
-              Nuevo requerimiento
-            </button>
-          </div>
+          <RequirementWorkspace
+            products={products}
+            kardexInsumos={kardexInsumos}
+            categoryOptions={requirementCategoryOptions}
+            onGoToReception={() => {
+              setActiveView('recepcion');
+              setSearchParams({ view: 'recepcion' });
+            }}
+          />
         )}
 
         {activeView === 'recepcion' && (
@@ -1585,6 +1432,39 @@ export default function Almacen() {
                       <MdDeleteOutline /> Eliminar plantilla
                     </button>
                   ) : null}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium text-[var(--ui-body-text)] mb-1">Proveedor</label>
+                    <select
+                      value={receptionSupplierId}
+                      onChange={(e) => setReceptionSupplierId(e.target.value)}
+                      className="input-field w-full"
+                    >
+                      <option value="">Sin proveedor (mercado / varios)</option>
+                      {suppliers.map((sup) => (
+                        <option key={sup.id} value={sup.id}>{sup.name}</option>
+                      ))}
+                      <option value="__new__">+ Nuevo proveedor…</option>
+                    </select>
+                    {receptionSupplierId === '__new__' ? (
+                      <input
+                        value={receptionNewSupplier}
+                        onChange={(e) => setReceptionNewSupplier(e.target.value)}
+                        className="input-field mt-2"
+                        placeholder="Nombre del proveedor"
+                      />
+                    ) : null}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-[var(--ui-body-text)] mb-1">Documento</label>
+                    <input
+                      value={receptionDocument}
+                      onChange={(e) => setReceptionDocument(e.target.value)}
+                      className="input-field"
+                      placeholder="Factura, boleta o guía"
+                    />
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-2 items-center">
                   <button type="button" className="btn-secondary text-sm flex items-center gap-1" onClick={openReceptionAddModal}>
@@ -1617,6 +1497,7 @@ export default function Almacen() {
                         <th className="text-left p-2.5 font-medium">Almacén</th>
                         <th className="text-left p-2.5 font-medium">Cantidad compra</th>
                         <th className="text-left p-2.5 font-medium">Costo compra</th>
+                        <th className="text-left p-2.5 font-medium">Precio venta</th>
                         <th className="text-left p-2.5 font-medium">Total</th>
                         <th className="text-left p-2.5 font-medium w-28">Acciones</th>
                       </tr>
@@ -1631,8 +1512,13 @@ export default function Almacen() {
                               onChange={() => toggleReceptionRow(receptionReqKey(item.product_id))}
                             />
                           </td>
-                          <td className="p-2.5 font-medium text-slate-700">{item.product_name}</td>
-                          <td className="p-2.5 text-red-600 font-semibold">{item.current_stock}</td>
+                          <td className="p-2.5 font-medium text-slate-700">
+                            {item.product_name}
+                            {item.item_type === 'insumo' ? (
+                              <span className="ml-2 text-[10px] uppercase tracking-wide text-amber-700 font-semibold">Insumo</span>
+                            ) : null}
+                          </td>
+                          <td className="p-2.5 text-red-600 font-semibold whitespace-nowrap">{item.live_stock ?? item.current_stock}{item.unit ? ` ${item.unit}` : ''}</td>
                           <td className="p-2.5 text-[var(--ui-muted)]">{item.warehouse_name || '-'}</td>
                           <td className="p-2.5">
                             <input
@@ -1656,6 +1542,22 @@ export default function Almacen() {
                               onChange={e => updateReceptionField(item.product_id, 'unit_cost', e.target.value)}
                               className="input-field py-1.5"
                             />
+                          </td>
+                          <td className="p-2.5">
+                            {item.item_type === 'insumo' ? (
+                              <span className="text-xs text-[var(--ui-muted)]">—</span>
+                            ) : (
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                aria-label={`Precio de venta de ${item.product_name}`}
+                                value={receptionForm[item.product_id]?.sale_price ?? ''}
+                                onFocus={(e) => e.target.select()}
+                                onChange={e => updateReceptionField(item.product_id, 'sale_price', e.target.value)}
+                                className="input-field py-1.5 border-emerald-300 bg-emerald-50/40 font-semibold text-emerald-800"
+                              />
+                            )}
                           </td>
                           <td className="p-2.5 font-semibold text-slate-700">{formatCurrency(calcReceptionTotal(item.product_id))}</td>
                           <td className="p-2.5" />
@@ -1720,6 +1622,22 @@ export default function Almacen() {
                               className="input-field py-1.5"
                             />
                           </td>
+                          <td className="p-2.5">
+                            {line.lineKind === 'insumo' ? (
+                              <span className="text-xs text-[var(--ui-muted)]">—</span>
+                            ) : (
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                aria-label={`Precio de venta de ${line.product_name}`}
+                                value={line.sale_price ?? ''}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) => updateReceptionExtraField(line.lineId, 'sale_price', e.target.value)}
+                                className="input-field py-1.5 border-emerald-300 bg-emerald-50/40 font-semibold text-emerald-800"
+                              />
+                            )}
+                          </td>
                           <td className="p-2.5 font-semibold text-slate-700">
                             {formatCurrency((Number(line.quantity || 0)) * (Number(line.unit_cost || 0)))}
                           </td>
@@ -1758,10 +1676,76 @@ export default function Almacen() {
                     placeholder="Observaciones de compra (opcional)"
                   />
                 </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 max-w-xl">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-sm font-semibold rf-section-title">Pago al proveedor</p>
+                    <p className="text-sm">
+                      Total <b className="tabular-nums text-slate-800">{formatCurrency(receptionGrandTotal)}</b>
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
+                    {[
+                      ['full', 'Pagado'],
+                      ['partial', 'Adelanto'],
+                      ['credit', 'Pago pendiente'],
+                    ].map(([value, text]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setReceptionPayMode(value)}
+                        className={`h-9 rounded-md text-xs font-semibold ${receptionPayMode === value ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500'}`}
+                      >
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                  {receptionPayMode !== 'credit' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        className="input-field"
+                        value={receptionPayMethod}
+                        onChange={(e) => setReceptionPayMethod(e.target.value)}
+                      >
+                        <option value="cash">Efectivo (sale de caja)</option>
+                        <option value="transfer">Transferencia</option>
+                        <option value="yape">Yape</option>
+                        <option value="plin">Plin</option>
+                        <option value="card">Tarjeta</option>
+                        <option value="other">Otro</option>
+                      </select>
+                      {receptionPayMode === 'partial' ? (
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          inputMode="decimal"
+                          placeholder="Monto"
+                          className="input-field text-right tabular-nums"
+                          value={receptionPayAmount}
+                          onChange={(e) => setReceptionPayAmount(e.target.value)}
+                        />
+                      ) : (
+                        <span className="grid place-items-center rounded-lg bg-emerald-50 text-sm font-semibold text-emerald-700">
+                          Paga el total
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
+                  <p className="text-xs text-[var(--ui-muted)]">
+                    {receptionPayMode === 'credit'
+                      ? 'Todo el monto queda por pagar al proveedor; no sale de la caja.'
+                      : receptionPayMethod === 'cash'
+                        ? 'Lo pagado en efectivo sale como egreso de la caja abierta.'
+                        : 'Transferencia, Yape, Plin, tarjeta u otro no mueven el efectivo de la caja.'}
+                    {receptionPayMode === 'partial' && Number(receptionPayAmount) > 0
+                      ? ` Queda por pagar ${formatCurrency(Math.max(0, receptionGrandTotal - Number(receptionPayAmount)))}.`
+                      : ''}
+                  </p>
+                </div>
                 <button
                   className="btn-primary"
                   onClick={registerReception}
-                  disabled={receptionSubmitting}
+                  disabled={receptionSubmitting || receptionGrandTotal <= 0 || (receptionSupplierId === '__new__' && !receptionNewSupplier.trim())}
                 >
                   {receptionSubmitting ? 'Registrando…' : 'Registrar recepción'}
                 </button>
@@ -2163,114 +2147,6 @@ export default function Almacen() {
               </button>
               <button type="button" className="btn-primary flex-1" onClick={confirmReceptionAddLine}>
                 Añadir a la tabla
-              </button>
-            </div>
-          </div>
-        </Modal>
-        <Modal
-          isOpen={showRequirementModal}
-          onClose={() => setShowRequirementModal(false)}
-          title={requirementSource === 'insumos' ? 'Nuevo requerimiento · Insumos' : 'Nuevo requerimiento · No transformables'}
-          size="lg"
-        >
-          <div className="space-y-4">
-            <p className="text-sm text-[var(--ui-muted)]">
-              {requirementSource === 'insumos' ? (
-                <>
-                  Insumos {requirementInsumoClase === 'doble' ? 'dobles (salsas y condimentos)' : requirementInsumoClase === 'directo' ? 'directos (alitas, pollo, filetes y similares)' : 'directos y dobles'}.
-                  La recepción suma el stock en el kardex. Puede desmarcar filas.
-                </>
-              ) : requirementCategoryId ? (
-                <>
-                  Productos no transformables de{' '}
-                  <strong>{requirementCategoryOptions.find((c) => c.id === requirementCategoryId)?.name || 'la categoría'}</strong>.
-                  La recepción suma el stock del almacén. Puede desmarcar filas.
-                </>
-              ) : (
-                <>Todos los productos no transformables con stock. La recepción suma el stock del almacén. Puede desmarcar filas.</>
-              )}
-            </p>
-            <div className="flex flex-wrap gap-2 items-center mb-2">
-              <button
-                type="button"
-                className="btn-secondary text-sm"
-                onClick={() => setSelectedRequirementIds(requirementListForModal.map((p) => p.id))}
-              >
-                Seleccionar todo
-              </button>
-              <button
-                type="button"
-                className="btn-secondary text-sm"
-                onClick={() => setSelectedRequirementIds([])}
-              >
-                Deseleccionar todo
-              </button>
-            </div>
-            <div className="max-h-[340px] overflow-y-auto border border-slate-200 rounded-lg">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200">
-                    <th className="text-left p-2.5 font-medium">Incluir</th>
-                    <th className="text-left p-2.5 font-medium">Producto</th>
-                    <th className="text-left p-2.5 font-medium">Categoría</th>
-                    <th className="text-left p-2.5 font-medium">Stock</th>
-                    <th className="text-left p-2.5 font-medium">Mínimo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {requirementListForModal.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="p-6 text-center text-sm text-[var(--ui-muted)]">
-                        No hay productos en el filtro seleccionado.
-                      </td>
-                    </tr>
-                  ) : requirementListForModal.map((p) => (
-                    <tr key={p.id} className="border-b border-slate-100">
-                      <td className="p-2.5">
-                        <input
-                          type="checkbox"
-                          checked={selectedRequirementIds.includes(p.id)}
-                          onChange={() => toggleRequirementItem(p.id)}
-                        />
-                      </td>
-                      <td className="p-2.5 font-medium text-slate-700">
-                        {p.name}
-                        {p.isKardex && <span className="ml-1 text-xs text-amber-700">(Kardex)</span>}
-                      </td>
-                      <td className="p-2.5 ui-text-muted">
-                        {p.category_name || 'Sin categoría'}
-                      </td>
-                      <td className="p-2.5 text-red-600 font-semibold">
-                        {p.isKardex
-                          ? (p.kardexPorU
-                            ? `${p.stock} U (mín. ${p.minimo} U)`
-                            : `${p.stock} ${p.umed} (mín. ${p.minimo} ${p.umed})`)
-                          : p.stock}
-                      </td>
-                      <td className="p-2.5 ui-text-muted tabular-nums">
-                        {p.isKardex
-                          ? (p.kardexPorU ? `${p.minimo} U` : `${p.minimo} ${p.umed}`)
-                          : effectiveProductMinStock(p.min_stock)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setShowRequirementModal(false)}
-                className="btn-secondary flex-1"
-              >
-                Cerrar
-              </button>
-              <button
-                type="button"
-                onClick={downloadRequirementTemplate}
-                className="btn-primary flex-1 flex items-center justify-center gap-2"
-              >
-                <MdDownload /> Descargar plantilla
               </button>
             </div>
           </div>

@@ -2,6 +2,20 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.16 — 2026-12-06
+
+- Almacén → Requerimiento con el mismo funcionamiento que Punto Fadey (`RequirementWorkspace.jsx`). Ya no descarga una plantilla CSV:
+  - Arriba: qué pedir (No transformables o Insumos), categoría o clase de insumo, y sugerir por «Stock bajo» (en o bajo su mínimo, hasta su máximo) y, en Insumos, por «Mermas» del kardex entre dos fechas.
+  - «Ver sugerencias» arma la «Lista para pedir»; un buscador agrega productos o insumos a mano. La cantidad se edita y cada fila se puede quitar. La lista puede mezclar productos e insumos.
+  - «Generar requerimiento» lo guarda y lo muestra abajo con Excel, Modificar, Cancelar e Ir a Recepción. Hay uno solo pendiente: generar otro lo reemplaza.
+- Almacén → Recepción, como en Punto Fadey: proveedor (lista, «Nuevo proveedor…» o «Sin proveedor»), documento (factura, boleta o guía), costo ya cargado con el último costo, precio de venta editable en productos, total y «Pago al proveedor» (Pagado, Adelanto o Pago pendiente; efectivo, transferencia, Yape, Plin, tarjeta u otro).
+  - Solo lo pagado en efectivo sale como egreso de la caja abierta. Antes salía todo el monto de la caja.
+  - Al recibir, el costo de compra pasa al producto (`purchase_price`) y el precio de venta se actualiza si cambió.
+  - Se mantienen el almacén por fila, los productos adicionales, la fecha de compra y las notas.
+- API nueva: `GET /api/inventory/requirements/suggestions` y `POST /api/inventory/requirements`. `POST /api/inventory/receptions/receive` acepta `supplier_id`/`supplier_name`, `document_number`, `pay_mode`, `pay_method`, `pay_amount` y `sale_price` por línea; sin esos datos se comporta como antes. `GET /api/inventory/expenses` trae proveedor, documento y pago de la compra.
+- Datos: columnas nuevas en `inventory_requirements` (`supplier_id`, `supplier_name`, `document_number`, `total_amount`, `paid_amount`, `pay_method`) e `inventory_requirement_items` (`unit`, `reason`).
+- Pendiente: no hay pantalla de cuentas por pagar a proveedores; el saldo queda guardado en la recepción. No hay recepción «pendiente» (mercadería que aún no llega), presentaciones ni vencimientos, que Resto no maneja. No se probó el egreso en efectivo con una caja abierta (la base de prueba no tenía caja abierta), ni en la app de escritorio.
+
 ## 1.2.5.15 — 2026-11-30
 
 - Menú lateral: Hotelería pasa a ser un grupo propio, como Operación, con título «HOTELERÍA» y su resumen, entre Operación y Gestión comercial. Sus submódulos (Dashboard, Habitaciones, Reservas, Huéspedes, Estadías y recepción, Cuentas y cobros, Limpieza y mantenimiento, Informes y Configuración) son ahora módulos con su ícono, y ya no se despliegan bajo «Hotel». El grupo solo aparece con Hotel activado y con el permiso Hotelería, como antes. La ruta sigue siendo `/admin/hoteleria?seccion=`.

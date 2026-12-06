@@ -7,8 +7,10 @@ const { authenticateToken, requireRole } = require('../middleware/auth');
 const { emitInventoryUpdate } = require('../socketBroadcast');
 const {
   isNonTransformedLowStockSql,
+  isProductLowStock,
   suggestedReplenishmentQty,
 } = require('../utils/productStockThreshold');
+const { sqlBusinessTimestamp } = require('../utils/appDateTime');
 const { resolvePurchaseDate, parsePurchaseDateInput } = require('../utils/inventoryPurchaseDate');
 const { isUnidadUm, insumoStockEnUnidades } = require('../utils/insumoUnidadMedida');
 const { getOpenRegisterForUser } = require('../utils/openCashRegister');
@@ -88,6 +90,26 @@ function ensureWarehouseTables() {
   if (!reqItemCols.some((c) => c.name === 'price')) {
     runSql('ALTER TABLE inventory_requirement_items ADD COLUMN price REAL DEFAULT 0');
   }
+  if (!reqItemCols.some((c) => c.name === 'unit')) {
+    runSql("ALTER TABLE inventory_requirement_items ADD COLUMN unit TEXT DEFAULT ''");
+  }
+  if (!reqItemCols.some((c) => c.name === 'reason')) {
+    runSql("ALTER TABLE inventory_requirement_items ADD COLUMN reason TEXT DEFAULT ''");
+  }
+  // Datos de la compra al recepcionar (proveedor, documento y pago).
+  const reqCols = queryAll('PRAGMA table_info(inventory_requirements)');
+  [
+    ['supplier_id', "TEXT DEFAULT ''"],
+    ['supplier_name', "TEXT DEFAULT ''"],
+    ['document_number', "TEXT DEFAULT ''"],
+    ['total_amount', 'REAL DEFAULT 0'],
+    ['paid_amount', 'REAL DEFAULT 0'],
+    ['pay_method', "TEXT DEFAULT ''"],
+  ].forEach(([name, type]) => {
+    if (!reqCols.some((c) => c.name === name)) {
+      runSql(`ALTER TABLE inventory_requirements ADD COLUMN ${name} ${type}`);
+    }
+  });
   runSql(`
     CREATE TABLE IF NOT EXISTS inventory_expenses (
       id TEXT PRIMARY KEY,
@@ -616,6 +638,261 @@ router.post('/requirements/low-stock', authenticateToken, requireRole('admin'), 
   }
 });
 
+function insumoUnitLabel(ins) {
+  if (isUnidadUm(ins.unidad_medida)) return 'U';
+  return String(ins.unidad_medida || 'kg').replace(/[0-9]/g, '').trim() || 'kg';
+}
+
+/** Insumo bajo su mínimo: cantidad que falta (en la unidad del kardex) y stock a mostrar. */
+function insumoLowStockSuggestion(ins) {
+  const porUnidad = isUnidadUm(ins.unidad_medida);
+  const uAct = insumoStockEnUnidades(ins);
+  const uMin = Number(ins.minimo_unidades) || 0;
+  const sAct = Number(ins.stock_actual) || 0;
+  const sMin = Number(ins.stock_minimo) || 0;
+  const kpu = Number(ins.kg_por_unidad) || 0;
+  if (uMin > 0 && uAct + 0.0001 < uMin) {
+    const faltU = Math.max(0, uMin - uAct);
+    const suggestedU = faltU < 0.5 ? 1 : Math.max(0.1, faltU);
+    const qty = porUnidad ? suggestedU : (kpu > 0 ? Math.round(suggestedU * kpu * 100) / 100 : suggestedU);
+    return { low: true, qty, stock: porUnidad ? uAct : sAct };
+  }
+  if (!porUnidad && sMin > 0 && sAct + 0.0001 < sMin) {
+    const falt = Math.max(0, sMin - sAct);
+    return { low: true, qty: falt < 0.01 ? 1 : Math.round(falt * 100) / 100, stock: sAct };
+  }
+  return { low: false, qty: 0, stock: porUnidad ? uAct : sAct };
+}
+
+function normalizeDateKey(value) {
+  const raw = String(value || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
+}
+
+/**
+ * Sugerencias del requerimiento (como Punto Fadey):
+ * - origen «stock»: lo que está en o bajo su mínimo, hasta su máximo.
+ * - origen «mermas» (solo insumos): lo que salió por merma en el kardex entre dos fechas.
+ */
+function buildRequirementSuggestions({ source, categoryId, insumoClase, origins, desde, hasta }) {
+  const out = [];
+  const principal = getWarehouseByName('Almacen Principal')
+    || queryOne('SELECT * FROM warehouse_locations WHERE is_active = 1 ORDER BY name LIMIT 1');
+  if (source === 'non_transformed') {
+    let rows = queryAll(
+      `SELECT p.id, p.name, p.stock, p.min_stock, p.max_stock, p.stock_warehouse_id, p.price, p.purchase_price, p.category_id,
+              c.name as category_name
+       FROM products p
+       LEFT JOIN categories c ON c.id = p.category_id
+       WHERE p.is_active = 1 AND p.process_type = 'non_transformed'
+       ORDER BY p.name ASC`
+    );
+    if (categoryId) {
+      rows = rows.filter((p) => (categoryId === '__none__'
+        ? !String(p.category_id || '').trim()
+        : String(p.category_id || '') === categoryId));
+    }
+    if (origins.includes('stock')) {
+      rows.forEach((p) => {
+        if (!isProductLowStock(p.stock, p.min_stock)) return;
+        const warehouse = (p.stock_warehouse_id
+          ? queryOne('SELECT id, name FROM warehouse_locations WHERE id = ? AND is_active = 1', [p.stock_warehouse_id])
+          : null) || principal;
+        out.push({
+          product_id: p.id,
+          item_type: 'product',
+          name: p.name,
+          category_name: p.category_name || 'Sin categoría',
+          unit: 'und',
+          current_stock: Number(p.stock || 0),
+          suggested_qty: suggestedReplenishmentQty(p.stock, p.min_stock, p.max_stock) || 1,
+          reason: 'Stock bajo',
+          warehouse_id: warehouse?.id || '',
+          warehouse_name: warehouse?.name || '',
+        });
+      });
+    }
+    return out;
+  }
+
+  const claseFiltro = insumoClase === 'doble' || insumoClase === 'directo' ? insumoClase : '';
+  const insumos = queryAll(
+    `SELECT id, nombre, stock_unidades, minimo_unidades, stock_actual, stock_minimo, unidad_medida, costo_promedio, kg_por_unidad,
+            CASE WHEN LOWER(TRIM(COALESCE(insumo_clase, 'directo'))) = 'doble' THEN 'doble' ELSE 'directo' END as insumo_clase
+     FROM insumos
+     WHERE activo = 1
+     ORDER BY nombre`
+  ).filter((i) => !claseFiltro || String(i.insumo_clase) === claseFiltro);
+  const byId = new Map();
+  const base = (ins) => ({
+    product_id: ins.id,
+    item_type: 'insumo',
+    name: ins.nombre,
+    category_name: String(ins.insumo_clase) === 'doble' ? 'Insumos dobles' : 'Insumos directos',
+    unit: insumoUnitLabel(ins),
+    current_stock: insumoLowStockSuggestion(ins).stock,
+    suggested_qty: 0,
+    reason: '',
+    warehouse_id: principal?.id || '',
+    warehouse_name: principal?.name || '',
+  });
+  if (origins.includes('stock')) {
+    insumos.forEach((ins) => {
+      const sug = insumoLowStockSuggestion(ins);
+      if (!sug.low) return;
+      byId.set(ins.id, { ...base(ins), suggested_qty: sug.qty, reason: 'Stock bajo' });
+    });
+  }
+  const from = normalizeDateKey(desde);
+  const to = normalizeDateKey(hasta);
+  if (origins.includes('mermas') && from && to) {
+    const day = `date(${sqlBusinessTimestamp('k.fecha', queryOne)})`;
+    const losses = queryAll(
+      `SELECT k.id_insumo, SUM(k.cantidad) as total
+       FROM kardex k
+       WHERE k.tipo_movimiento = 'salida' AND k.referencia = 'merma'
+         AND ${day} >= ? AND ${day} <= ?
+       GROUP BY k.id_insumo`,
+      [from, to]
+    );
+    const insById = new Map(insumos.map((i) => [i.id, i]));
+    losses.forEach((row) => {
+      const ins = insById.get(row.id_insumo);
+      const qty = Math.round((Number(row.total) || 0) * 100) / 100;
+      if (!ins || qty <= 0) return;
+      const current = byId.get(ins.id);
+      if (current) {
+        current.suggested_qty = Math.round((current.suggested_qty + qty) * 100) / 100;
+        current.reason = 'Stock bajo · Merma';
+      } else {
+        byId.set(ins.id, { ...base(ins), suggested_qty: qty, reason: 'Merma' });
+      }
+    });
+  }
+  return [...byId.values()].sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'));
+}
+
+router.get('/requirements/suggestions', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const source = String(req.query.source || '') === 'insumos' ? 'insumos' : 'non_transformed';
+    const origins = String(req.query.origen || 'stock').split(',').map((v) => v.trim()).filter(Boolean);
+    const items = buildRequirementSuggestions({
+      source,
+      categoryId: String(req.query.category_id || '').trim(),
+      insumoClase: String(req.query.insumo_clase || '').trim().toLowerCase(),
+      origins: origins.length ? origins : ['stock'],
+      desde: req.query.desde,
+      hasta: req.query.hasta,
+    });
+    res.json({ items });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudieron calcular las sugerencias' });
+  }
+});
+
+/**
+ * Genera el requerimiento con la lista revisada. Reemplaza el requerimiento pendiente:
+ * hay uno solo abierto, que luego se recibe en Recepción.
+ */
+router.post('/requirements', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const raw = Array.isArray(req.body?.items) ? req.body.items : [];
+    const seen = new Set();
+    const lines = [];
+    raw.forEach((it) => {
+      const id = String(it?.product_id || '').trim();
+      const qty = Number(String(it?.quantity ?? '').replace(',', '.'));
+      if (!id || seen.has(id) || !(qty > 0)) return;
+      seen.add(id);
+      lines.push({ id, qty, reason: String(it?.reason || '').slice(0, 80) });
+    });
+    if (!lines.length) return res.status(400).json({ error: 'Indica la cantidad de al menos un producto' });
+
+    const principal = getWarehouseByName('Almacen Principal')
+      || queryOne('SELECT * FROM warehouse_locations WHERE is_active = 1 ORDER BY name LIMIT 1');
+    const rows = [];
+    for (const line of lines) {
+      const product = queryOne(
+        `SELECT p.id, p.name, p.stock, p.stock_warehouse_id, p.price, c.name as category_name
+         FROM products p LEFT JOIN categories c ON c.id = p.category_id
+         WHERE p.id = ? AND p.is_active = 1`,
+        [line.id]
+      );
+      if (product) {
+        const warehouse = (product.stock_warehouse_id
+          ? queryOne('SELECT id, name FROM warehouse_locations WHERE id = ? AND is_active = 1', [product.stock_warehouse_id])
+          : null) || principal;
+        rows.push({
+          product_id: product.id,
+          product_name: product.name,
+          warehouse_id: warehouse?.id || '',
+          warehouse_name: warehouse?.name || '',
+          current_stock: Number(product.stock || 0),
+          suggested_qty: line.qty,
+          item_type: 'product',
+          insumo_id: null,
+          category_name: product.category_name || 'Sin categoría',
+          price: Number(product.price || 0),
+          unit: 'und',
+          reason: line.reason,
+        });
+        continue;
+      }
+      const ins = queryOne('SELECT * FROM insumos WHERE id = ? AND activo = 1', [line.id]);
+      if (!ins) return res.status(400).json({ error: 'Hay un producto que no está en el catálogo' });
+      rows.push({
+        product_id: ins.id,
+        product_name: ins.nombre,
+        warehouse_id: principal?.id || '',
+        warehouse_name: principal?.name || '',
+        current_stock: insumoLowStockSuggestion(ins).stock,
+        suggested_qty: line.qty,
+        item_type: 'insumo',
+        insumo_id: ins.id,
+        category_name: String(ins.insumo_clase || '').toLowerCase() === 'doble' ? 'Insumos dobles' : 'Insumos directos',
+        price: Number(ins.costo_promedio || 0),
+        unit: insumoUnitLabel(ins),
+        reason: line.reason,
+      });
+    }
+
+    const requirementId = uuidv4();
+    withTransaction((tx) => {
+      const previous = tx.queryOne(
+        "SELECT id FROM inventory_requirements WHERE status = 'pending' ORDER BY created_at DESC LIMIT 1"
+      );
+      if (previous?.id) {
+        tx.run('DELETE FROM inventory_requirement_items WHERE requirement_id = ?', [previous.id]);
+        tx.run('DELETE FROM inventory_requirements WHERE id = ?', [previous.id]);
+      }
+      tx.run('INSERT INTO inventory_requirements (id, created_by, status) VALUES (?, ?, ?)', [requirementId, req.user.id, 'pending']);
+      rows.forEach((r) => {
+        tx.run(
+          `INSERT INTO inventory_requirement_items
+           (id, requirement_id, product_id, product_name, warehouse_id, warehouse_name, current_stock, suggested_qty, selected,
+            received_qty, unit_cost, total_cost, item_type, insumo_id, category_name, price, unit, reason)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 0, ?, ?, ?, ?, ?, ?)`,
+          [uuidv4(), requirementId, r.product_id, r.product_name, r.warehouse_id, r.warehouse_name, r.current_stock,
+            r.suggested_qty, r.item_type, r.insumo_id, r.category_name, r.price, r.unit, r.reason]
+        );
+      });
+    });
+    logAudit({
+      actorUserId: req.user.id,
+      actorName: req.user.full_name || req.user.username || '',
+      action: 'inventory.requirement.create',
+      resourceType: 'inventory_requirement',
+      resourceId: requirementId,
+      details: { items: rows.length },
+    });
+    res.status(201).json({ id: requirementId, status: 'pending', items: rows.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo generar el requerimiento' });
+  }
+});
+
 router.get('/requirements/latest', authenticateToken, requireRole('admin'), (req, res) => {
   try {
     ensureWarehouseTables();
@@ -632,9 +909,12 @@ router.get('/requirements/latest', authenticateToken, requireRole('admin'), (req
     );
     if (!requirement) return res.json(null);
     const items = queryAll(
-      `SELECT iri.*, p.price
+      `SELECT iri.*, p.price,
+              COALESCE(p.purchase_price, ins.costo_promedio, 0) AS last_cost,
+              COALESCE(p.stock, iri.current_stock) AS live_stock
        FROM inventory_requirement_items iri
        LEFT JOIN products p ON p.id = iri.product_id
+       LEFT JOIN insumos ins ON ins.id = iri.product_id
        WHERE iri.requirement_id = ?
        ORDER BY iri.product_name ASC`,
       [requirement.id]
@@ -670,6 +950,16 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
     if (!requirement_id) return res.status(400).json({ error: 'Requerimiento es requerido' });
     if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: 'Debes enviar items a recepcionar' });
     const purchaseDate = resolvePurchaseDate(purchase_date);
+    // Pago al proveedor. Sin datos se comporta como antes: pagado en efectivo, sale de la caja abierta.
+    const payMode = ['full', 'partial', 'credit'].includes(req.body?.pay_mode) ? req.body.pay_mode : 'full';
+    const payMethod = ['cash', 'transfer', 'yape', 'plin', 'card', 'other'].includes(req.body?.pay_method)
+      ? req.body.pay_method
+      : 'cash';
+    const payAmountInput = Number(String(req.body?.pay_amount ?? '').replace(',', '.')) || 0;
+    if (payMode === 'partial' && payAmountInput <= 0) {
+      return res.status(400).json({ error: 'Indica el monto del adelanto' });
+    }
+    const documentNumber = String(req.body?.document_number || '').trim().slice(0, 60);
 
     const requirement = queryOne('SELECT * FROM inventory_requirements WHERE id = ?', [requirement_id]);
     if (!requirement) return res.status(404).json({ error: 'Requerimiento no encontrado' });
@@ -683,6 +973,25 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
         total_expense: 0,
       });
     }
+
+    let supplier = null;
+    const supplierId = String(req.body?.supplier_id || '').trim();
+    const newSupplierName = String(req.body?.supplier_name || '').trim().slice(0, 120);
+    if (supplierId) {
+      supplier = queryOne('SELECT id, name FROM suppliers WHERE id = ?', [supplierId]);
+      if (!supplier) return res.status(400).json({ error: 'Proveedor no encontrado' });
+    } else if (newSupplierName) {
+      supplier = queryOne('SELECT id, name FROM suppliers WHERE LOWER(TRIM(name)) = LOWER(?) AND is_active = 1', [newSupplierName]);
+      if (!supplier) {
+        const restaurant = queryOne('SELECT id FROM restaurants LIMIT 1');
+        const sid = uuidv4();
+        runSql('INSERT INTO suppliers (id, name, restaurant_id) VALUES (?, ?, ?)', [sid, newSupplierName, restaurant?.id || null]);
+        supplier = { id: sid, name: newSupplierName };
+      }
+    }
+    const purchaseLabel = [supplier?.name, documentNumber].filter(Boolean).join(' · ');
+    const lineNote = (fallback) => notes || (purchaseLabel ? `${fallback} · ${purchaseLabel}` : fallback);
+    let pricesUpdated = 0;
 
     let totalExpense = 0;
     let processed = 0;
@@ -719,7 +1028,7 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
         runSql(
           `INSERT INTO inventory_expenses (id, requirement_id, product_id, warehouse_id, quantity, unit_cost, total_cost, notes, created_by, purchase_date)
              VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?)`,
-          [uuidv4(), requirement_id, ins.id, qty, unitCost, totalCost, notes || 'Recepción kardex (insumo)', req.user.id, purchaseDate]
+          [uuidv4(), requirement_id, ins.id, qty, unitCost, totalCost, lineNote('Recepción kardex (insumo)'), req.user.id, purchaseDate]
         );
         return;
       }
@@ -766,24 +1075,45 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
       runSql(
         `INSERT INTO inventory_expenses (id, requirement_id, product_id, warehouse_id, quantity, unit_cost, total_cost, notes, created_by, purchase_date)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [uuidv4(), requirement_id, product.id, warehouse.id, qty, unitCost, totalCost, notes || 'Recepción de compra', req.user.id, purchaseDate]
+        [uuidv4(), requirement_id, product.id, warehouse.id, qty, unitCost, totalCost, lineNote('Recepción de compra'), req.user.id, purchaseDate]
       );
+
+      // Como en Punto Fadey: el costo de compra pasa a ser el costo del producto y el precio de venta se corrige aquí.
+      const salePrice = Number(String(item.sale_price ?? '').replace(',', '.'));
+      const priceChanged = Number.isFinite(salePrice) && salePrice > 0 && Math.abs(salePrice - Number(product.price || 0)) > 0.0001;
+      runSql(
+        `UPDATE products SET purchase_price = ?${priceChanged ? ', price = ?' : ''}, updated_at = datetime('now') WHERE id = ?`,
+        priceChanged ? [unitCost, salePrice, product.id] : [unitCost, product.id]
+      );
+      if (priceChanged) pricesUpdated += 1;
     });
 
     if (processed === 0) {
       return res.status(400).json({ error: 'No se procesaron items válidos' });
     }
 
+    const totalRounded = Math.round(totalExpense * 100) / 100;
+    const paidAmount = payMode === 'full'
+      ? totalRounded
+      : payMode === 'partial' ? Math.min(totalRounded, Math.round(payAmountInput * 100) / 100) : 0;
     runSql(
-      'UPDATE inventory_requirements SET status = ?, notes = COALESCE(?, notes), received_at = datetime(\'now\') WHERE id = ?',
-      ['received', notes || '', requirement_id]
+      `UPDATE inventory_requirements
+         SET status = ?, notes = COALESCE(?, notes), received_at = datetime('now'),
+             supplier_id = ?, supplier_name = ?, document_number = ?, total_amount = ?, paid_amount = ?, pay_method = ?
+       WHERE id = ?`,
+      ['received', notes || '', supplier?.id || '', supplier?.name || '', documentNumber, totalRounded, paidAmount,
+        paidAmount > 0 ? payMethod : '', requirement_id]
     );
 
+    // Solo lo pagado en efectivo sale de la caja abierta.
     const openRegister = getOpenRegisterForUser(req.user);
-    if (openRegister && totalExpense > 0) {
+    if (openRegister && paidAmount > 0 && payMethod === 'cash') {
+      const concept = purchaseLabel
+        ? `Compra a ${purchaseLabel}`
+        : `Compra por recepción (${requirement_id.slice(0, 8)})`;
       runSql(
         'INSERT INTO cash_movements (id, register_id, user_id, type, amount, concept) VALUES (?, ?, ?, ?, ?, ?)',
-        [uuidv4(), openRegister.id, req.user.id, 'expense', totalExpense, `Compra por recepción (${requirement_id.slice(0, 8)})`]
+        [uuidv4(), openRegister.id, req.user.id, 'expense', paidAmount, concept.slice(0, 200)]
       );
     }
     logAudit({
@@ -792,11 +1122,27 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
       action: 'inventory.reception.receive',
       resourceType: 'inventory_requirement',
       resourceId: requirement_id,
-      details: { processed_items: processed, total_expense: totalExpense },
+      details: {
+        processed_items: processed,
+        total_expense: totalExpense,
+        supplier: supplier?.name || '',
+        document_number: documentNumber,
+        paid_amount: paidAmount,
+        pay_method: payMethod,
+        prices_updated: pricesUpdated,
+      },
     });
 
     emitInventoryUpdate({});
-    res.json({ success: true, requirement_id, processed_items: processed, total_expense: totalExpense });
+    res.json({
+      success: true,
+      requirement_id,
+      processed_items: processed,
+      total_expense: totalExpense,
+      paid_amount: paidAmount,
+      pending_amount: Math.max(0, Math.round((totalRounded - paidAmount) * 100) / 100),
+      prices_updated: pricesUpdated,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message || 'No se pudo registrar recepción' });
   }
@@ -819,8 +1165,11 @@ router.get('/expenses', authenticateToken, requireRole('admin'), (req, res) => {
     const expenses = queryAll(
       `SELECT ie.*,
               COALESCE(p.name, ins.nombre, 'Producto') as product_name,
-              wl.name as warehouse_name
+              wl.name as warehouse_name,
+              ir.supplier_name, ir.document_number, ir.total_amount AS purchase_total,
+              ir.paid_amount AS purchase_paid, ir.pay_method AS purchase_pay_method
        FROM inventory_expenses ie
+       LEFT JOIN inventory_requirements ir ON ir.id = ie.requirement_id
        LEFT JOIN products p ON p.id = ie.product_id
        LEFT JOIN insumos ins ON ins.id = ie.product_id
        LEFT JOIN warehouse_locations wl ON wl.id = ie.warehouse_id
