@@ -67,11 +67,12 @@ const ALMACEN_SUBS = [
   { id: 'ir_modulo_logistica', label: 'Inventario y kardex' },
   { id: 'requerimiento', label: 'Requerimiento' },
   { id: 'recepcion', label: 'Recepción' },
+  { id: 'proveedores', label: 'Proveedores' },
   { id: 'ir_modulo_gastos', label: 'Gastos' },
 ];
 
 /** Submódulos de control de recursos que el maestro puede apagar en cualquier plan. */
-const ALMACEN_RESOURCE_CONTROL_SUBS = ['requerimiento', 'recepcion', 'ir_modulo_gastos'];
+const ALMACEN_RESOURCE_CONTROL_SUBS = ['requerimiento', 'recepcion', 'proveedores', 'ir_modulo_gastos'];
 
 const PARENTS_WITH_SUBS = new Set(['caja', 'mi_restaurant', 'almacen']);
 

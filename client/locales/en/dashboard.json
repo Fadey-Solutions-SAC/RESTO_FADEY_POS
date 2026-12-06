@@ -76,6 +76,7 @@
     "ir_modulo_logistica": "Inventory & kardex",
     "requerimiento": "Requisition",
     "recepcion": "Receiving",
+    "proveedores": "Suppliers",
     "ir_modulo_gastos": "Expenses"
   },
   "informesSub": {

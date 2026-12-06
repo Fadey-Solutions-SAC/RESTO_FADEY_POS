@@ -17,6 +17,7 @@ import InsumoCreateModal from '../../components/InsumoCreateModal';
 import InventoryExpensesDashboard from '../../components/admin/InventoryExpensesDashboard';
 import DownloadExcelTxtButtons from '../../components/admin/DownloadExcelTxtButtons';
 import RequirementWorkspace from '../../components/admin/RequirementWorkspace';
+import SuppliersPanel from '../../components/admin/SuppliersPanel';
 import { formatCatalogNameInput } from '../../utils/catalogNameFormat';
 import {
   isUnidadUm,
@@ -308,6 +309,7 @@ const ALMACEN_VIEWS = [
   { id: 'ir_modulo_logistica', label: 'Inventario y kardex' },
   { id: 'requerimiento', label: 'Requerimiento' },
   { id: 'recepcion', label: 'Recepción' },
+  { id: 'proveedores', label: 'Proveedores' },
   { id: 'ir_modulo_gastos', label: 'Gastos' },
 ];
 
@@ -1409,6 +1411,15 @@ export default function Almacen() {
           />
         )}
 
+        {activeView === 'proveedores' && (
+          <SuppliersPanel
+            onGoToReception={() => {
+              setActiveView('recepcion');
+              setSearchParams({ view: 'recepcion' });
+            }}
+          />
+        )}
+
         {activeView === 'recepcion' && (
           <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
             <h3 className="font-bold rf-section-title mb-4">Recepción de mercadería</h3>
@@ -1438,12 +1449,20 @@ export default function Almacen() {
                     <label className="block text-sm font-medium text-[var(--ui-body-text)] mb-1">Proveedor</label>
                     <select
                       value={receptionSupplierId}
-                      onChange={(e) => setReceptionSupplierId(e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setReceptionSupplierId(value);
+                        // Como Punto Fadey: un proveedor a crédito deja la compra en «Pago pendiente».
+                        const sup = suppliers.find((x) => x.id === value);
+                        setReceptionPayMode(sup?.payment_term === 'CREDITO' ? 'credit' : 'full');
+                      }}
                       className="input-field w-full"
                     >
                       <option value="">Sin proveedor (mercado / varios)</option>
                       {suppliers.map((sup) => (
-                        <option key={sup.id} value={sup.id}>{sup.name}</option>
+                        <option key={sup.id} value={sup.id}>
+                          {sup.name}{sup.tax_id ? ` · ${sup.tax_id}` : ''}{sup.payment_term === 'CREDITO' ? ' · crédito' : ''}
+                        </option>
                       ))}
                       <option value="__new__">+ Nuevo proveedor…</option>
                     </select>

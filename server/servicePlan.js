@@ -38,7 +38,7 @@ const MODULE_SETS = {
 /** Submódulos (`padre:sub`) que el plan NO incluye por defecto. */
 const PLAN_SUBS_OFF = {
   basico: [
-    'almacen:requerimiento', 'almacen:recepcion', 'almacen:ir_modulo_gastos', 'almacen:ir_modulo_logistica',
+    'almacen:requerimiento', 'almacen:recepcion', 'almacen:proveedores', 'almacen:ir_modulo_gastos', 'almacen:ir_modulo_logistica',
     'mi_restaurant:facturacion_electronica', 'mi_restaurant:pagos_sistema',
   ],
   emprendedor: ['almacen:ir_modulo_logistica', 'mi_restaurant:facturacion_electronica', 'mi_restaurant:pagos_sistema'],

@@ -54,6 +54,7 @@ export const ALMACEN_SECTION_IDS = [
   'ir_modulo_logistica',
   'requerimiento',
   'recepcion',
+  'proveedores',
   'ir_modulo_gastos',
 ];
 

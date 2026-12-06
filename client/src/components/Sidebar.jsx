@@ -67,7 +67,7 @@ const MI_RESTAURANT_SUB_IDS = [
   'mi_empresa', 'facturacion_electronica', 'pagos_sistema', 'contrato', 'pago_uso_sistema', 'informacion',
 ];
 const ALMACEN_SUB_IDS = [
-  'movimiento_interno', 'ir_modulo_logistica', 'requerimiento', 'recepcion', 'ir_modulo_gastos',
+  'movimiento_interno', 'ir_modulo_logistica', 'requerimiento', 'recepcion', 'proveedores', 'ir_modulo_gastos',
 ];
 const INFORMES_SUB_IDS = [
   'ventas', 'descuentos', 'productos', 'caja', 'compras', 'finanzas', 'facturacion', 'inventario',

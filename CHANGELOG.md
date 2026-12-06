@@ -2,6 +2,20 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.17 — 2026-12-06
+
+- Almacén → nuevo submódulo **Proveedores** (`SuppliersPanel.jsx`, `?view=proveedores`), con el funcionamiento de Punto Fadey:
+  - Alta y edición: RUC con botón «Padrón» (trae razón social y dirección), nombre comercial, razón social, condición de pago (Contado o Crédito con días), contacto, teléfono, correo, dirección y notas. No deja repetir RUC ni nombre entre proveedores activos. Activar o desactivar (avisa si tiene saldo).
+  - Lista con buscador, «Ver inactivos», Excel, lo comprado y lo que se debe a cada uno, y WhatsApp del teléfono.
+  - «Compras y pagos» de cada proveedor: sus recepciones con documento, total, pagos y saldo.
+  - Pestaña «Pago pendiente»: total por pagar, vencido según los días de crédito, deuda por proveedor y compras con saldo. «Pagar» registra todo o parte del saldo; el efectivo sale como egreso de la caja abierta (si no hay caja abierta, avisa).
+- Mejoras frente a Punto Fadey: vencimiento por días de crédito («Vence en N d» / «Vencida hace N d»), historial de pagos por compra y WhatsApp del proveedor.
+- Recepción: el proveedor muestra RUC y «crédito»; un proveedor a crédito deja la compra en «Pago pendiente» por defecto. El pago al recibir queda en el historial de pagos.
+- API: `PUT /api/inventory/suppliers/:id`, `GET /api/inventory/suppliers/:id/purchases`, `GET /api/inventory/payables`, `POST /api/inventory/payables/:id/pay`. `GET /api/inventory/suppliers` trae compras y deuda (`?all=1` incluye inactivos); `POST` acepta los campos nuevos.
+- Datos: columnas nuevas en `suppliers` (`legal_name`, `tax_id`, `payment_term`, `credit_days`, `notes`) y tabla nueva `inventory_supplier_payments`.
+- Permisos: `almacen:proveedores` sigue a Recepción en los planes (apagado en Básico) y el maestro puede apagarlo.
+- Pendiente: las compras recibidas antes de esta versión no listan el pago hecho al recibir (sí cuentan en lo pagado). No se probó el pago en efectivo con caja abierta ni la consulta al padrón (requiere el token del servidor).
+
 ## 1.2.5.16 — 2026-12-06
 
 - Almacén → Requerimiento con el mismo funcionamiento que Punto Fadey (`RequirementWorkspace.jsx`). Ya no descarga una plantilla CSV:

@@ -110,6 +110,32 @@ function ensureWarehouseTables() {
       runSql(`ALTER TABLE inventory_requirements ADD COLUMN ${name} ${type}`);
     }
   });
+  // Proveedores (como Punto Fadey): RUC, razón social y condición de pago.
+  const supCols = queryAll('PRAGMA table_info(suppliers)');
+  [
+    ['legal_name', "TEXT DEFAULT ''"],
+    ['tax_id', "TEXT DEFAULT ''"],
+    ['payment_term', "TEXT DEFAULT 'CONTADO'"],
+    ['credit_days', 'INTEGER DEFAULT NULL'],
+    ['notes', "TEXT DEFAULT ''"],
+  ].forEach(([name, type]) => {
+    if (!supCols.some((c) => c.name === name)) {
+      runSql(`ALTER TABLE suppliers ADD COLUMN ${name} ${type}`);
+    }
+  });
+  runSql(`
+    CREATE TABLE IF NOT EXISTS inventory_supplier_payments (
+      id TEXT PRIMARY KEY,
+      requirement_id TEXT NOT NULL,
+      supplier_id TEXT DEFAULT '',
+      amount REAL NOT NULL DEFAULT 0,
+      method TEXT DEFAULT '',
+      notes TEXT DEFAULT '',
+      cash_movement_id TEXT DEFAULT '',
+      created_by TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
   runSql(`
     CREATE TABLE IF NOT EXISTS inventory_expenses (
       id TEXT PRIMARY KEY,
@@ -311,8 +337,271 @@ router.get('/logs', authenticateToken, requireRole('admin'), (req, res) => {
   res.json(queryAll(query, params));
 });
 
+const PAY_METHOD_LABELS = {
+  cash: 'Efectivo',
+  transfer: 'Transferencia',
+  yape: 'Yape',
+  plin: 'Plin',
+  card: 'Tarjeta',
+  other: 'Otro',
+};
+
+function roundMoney(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+function cleanSupplierInput(body = {}) {
+  const name = String(body.name || '').trim().slice(0, 120);
+  const taxId = String(body.tax_id || '').replace(/\D/g, '').slice(0, 11);
+  const term = String(body.payment_term || '').toUpperCase() === 'CREDITO' ? 'CREDITO' : 'CONTADO';
+  const daysRaw = Number(body.credit_days);
+  const creditDays = term === 'CREDITO' && Number.isFinite(daysRaw) && daysRaw > 0
+    ? Math.min(365, Math.round(daysRaw))
+    : null;
+  return {
+    name,
+    legal_name: String(body.legal_name || '').trim().slice(0, 200),
+    tax_id: taxId,
+    contact_name: String(body.contact_name || '').trim().slice(0, 120),
+    phone: String(body.phone || '').trim().slice(0, 40),
+    email: String(body.email || '').trim().slice(0, 120),
+    address: String(body.address || '').trim().slice(0, 250),
+    payment_term: term,
+    credit_days: creditDays,
+    notes: String(body.notes || '').trim().slice(0, 500),
+  };
+}
+
+function validateSupplier(data, excludeId = '') {
+  if (data.name.length < 2) return 'Indica el nombre comercial del proveedor';
+  if (data.tax_id && data.tax_id.length !== 11 && data.tax_id.length !== 8) {
+    return 'El RUC debe tener 11 dígitos (o DNI de 8)';
+  }
+  if (data.tax_id) {
+    const dup = queryOne(
+      'SELECT id, name FROM suppliers WHERE tax_id = ? AND id != ? AND COALESCE(is_active, 1) = 1',
+      [data.tax_id, excludeId]
+    );
+    if (dup) return `Ya existe un proveedor con ese RUC: ${dup.name}`;
+  }
+  const dupName = queryOne(
+    'SELECT id FROM suppliers WHERE LOWER(TRIM(name)) = LOWER(?) AND id != ? AND COALESCE(is_active, 1) = 1',
+    [data.name, excludeId]
+  );
+  if (dupName) return 'Ya existe un proveedor activo con ese nombre';
+  return '';
+}
+
+/** Lista de proveedores con lo comprado y la deuda de cada uno (recepciones registradas). */
 router.get('/suppliers', authenticateToken, requireRole('admin'), (req, res) => {
-  res.json(queryAll('SELECT * FROM suppliers WHERE is_active = 1 ORDER BY name'));
+  try {
+    ensureWarehouseTables();
+    const includeInactive = String(req.query.all || '') === '1';
+    const rows = queryAll(
+      `SELECT s.*,
+              COALESCE(agg.purchases_count, 0) AS purchases_count,
+              COALESCE(agg.total_purchased, 0) AS total_purchased,
+              COALESCE(agg.debt, 0) AS debt,
+              agg.last_purchase_at
+       FROM suppliers s
+       LEFT JOIN (
+         SELECT supplier_id,
+                COUNT(*) AS purchases_count,
+                SUM(COALESCE(total_amount, 0)) AS total_purchased,
+                SUM(MAX(COALESCE(total_amount, 0) - COALESCE(paid_amount, 0), 0)) AS debt,
+                MAX(received_at) AS last_purchase_at
+         FROM inventory_requirements
+         WHERE status = 'received' AND COALESCE(supplier_id, '') != ''
+         GROUP BY supplier_id
+       ) agg ON agg.supplier_id = s.id
+       ${includeInactive ? '' : 'WHERE COALESCE(s.is_active, 1) = 1'}
+       ORDER BY COALESCE(s.is_active, 1) DESC, s.name COLLATE NOCASE`
+    );
+    res.json(rows.map((r) => ({
+      ...r,
+      payment_term: r.payment_term || 'CONTADO',
+      total_purchased: roundMoney(r.total_purchased),
+      debt: roundMoney(r.debt),
+    })));
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo listar proveedores' });
+  }
+});
+
+router.put('/suppliers/:id', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const id = String(req.params.id || '').trim();
+    const current = queryOne('SELECT * FROM suppliers WHERE id = ?', [id]);
+    if (!current) return res.status(404).json({ error: 'Proveedor no encontrado' });
+    // Solo activar o desactivar.
+    if (req.body && Object.keys(req.body).length === 1 && 'is_active' in req.body) {
+      runSql('UPDATE suppliers SET is_active = ? WHERE id = ?', [req.body.is_active ? 1 : 0, id]);
+      return res.json(queryOne('SELECT * FROM suppliers WHERE id = ?', [id]));
+    }
+    const data = cleanSupplierInput(req.body);
+    const error = validateSupplier(data, id);
+    if (error) return res.status(400).json({ error });
+    runSql(
+      `UPDATE suppliers SET name = ?, legal_name = ?, tax_id = ?, contact_name = ?, phone = ?, email = ?, address = ?,
+              payment_term = ?, credit_days = ?, notes = ?, is_active = ?
+       WHERE id = ?`,
+      [data.name, data.legal_name, data.tax_id, data.contact_name, data.phone, data.email, data.address,
+        data.payment_term, data.credit_days, data.notes, req.body?.is_active === false ? 0 : 1, id]
+    );
+    // Las compras guardan el nombre del proveedor: se actualiza para que el historial siga coincidiendo.
+    if (current.name !== data.name) {
+      runSql('UPDATE inventory_requirements SET supplier_name = ? WHERE supplier_id = ?', [data.name, id]);
+    }
+    logAudit({
+      actorUserId: req.user.id,
+      actorName: req.user.full_name || req.user.username || '',
+      action: 'supplier.update',
+      resourceType: 'supplier',
+      resourceId: id,
+      details: { name: data.name },
+    });
+    res.json(queryOne('SELECT * FROM suppliers WHERE id = ?', [id]));
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo guardar el proveedor' });
+  }
+});
+
+/** Compras (recepciones) de un proveedor con sus pagos. */
+router.get('/suppliers/:id/purchases', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const id = String(req.params.id || '').trim();
+    const purchases = queryAll(
+      `SELECT id, document_number, received_at, total_amount, paid_amount, pay_method, notes
+       FROM inventory_requirements
+       WHERE status = 'received' AND supplier_id = ?
+       ORDER BY received_at DESC
+       LIMIT 200`,
+      [id]
+    );
+    const payments = purchases.length
+      ? queryAll(
+        `SELECT requirement_id, amount, method, created_at
+         FROM inventory_supplier_payments
+         WHERE requirement_id IN (${purchases.map(() => '?').join(',')})
+         ORDER BY created_at ASC`,
+        purchases.map((p) => p.id)
+      )
+      : [];
+    res.json(purchases.map((p) => ({
+      ...p,
+      total_amount: roundMoney(p.total_amount),
+      paid_amount: roundMoney(p.paid_amount),
+      debt: roundMoney(Math.max(0, Number(p.total_amount || 0) - Number(p.paid_amount || 0))),
+      items: queryOne('SELECT COUNT(*) AS n FROM inventory_requirement_items WHERE requirement_id = ? AND COALESCE(received_qty, 0) > 0', [p.id])?.n || 0,
+      payments: payments
+        .filter((pay) => pay.requirement_id === p.id)
+        .map((pay) => ({ ...pay, method_label: PAY_METHOD_LABELS[pay.method] || pay.method })),
+    })));
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo listar las compras del proveedor' });
+  }
+});
+
+/** Pago pendiente: lo que se debe a proveedores, por proveedor y por compra. */
+router.get('/payables', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const rows = queryAll(
+      `SELECT ir.id, ir.supplier_id, ir.supplier_name, ir.document_number, ir.received_at,
+              ir.total_amount, ir.paid_amount, s.payment_term, s.credit_days,
+              CAST(julianday('now') - julianday(ir.received_at) AS INTEGER) AS days
+       FROM inventory_requirements ir
+       LEFT JOIN suppliers s ON s.id = ir.supplier_id
+       WHERE ir.status = 'received' AND COALESCE(ir.total_amount, 0) - COALESCE(ir.paid_amount, 0) > 0.004
+       ORDER BY ir.received_at ASC`
+    ).map((r) => {
+      const debt = roundMoney(Number(r.total_amount || 0) - Number(r.paid_amount || 0));
+      const creditDays = Number(r.credit_days) || 0;
+      return {
+        ...r,
+        supplier_name: r.supplier_name || 'Sin proveedor',
+        total_amount: roundMoney(r.total_amount),
+        paid_amount: roundMoney(r.paid_amount),
+        debt,
+        days: Math.max(0, Number(r.days) || 0),
+        due_in: creditDays > 0 ? creditDays - Math.max(0, Number(r.days) || 0) : null,
+      };
+    });
+    const bySupplier = new Map();
+    rows.forEach((r) => {
+      const key = r.supplier_id || '__none__';
+      const cur = bySupplier.get(key) || { supplier_id: r.supplier_id || '', name: r.supplier_name, debt: 0, count: 0, oldest: r.received_at, overdue: 0 };
+      cur.debt = roundMoney(cur.debt + r.debt);
+      cur.count += 1;
+      if (r.due_in != null && r.due_in < 0) cur.overdue = roundMoney(cur.overdue + r.debt);
+      bySupplier.set(key, cur);
+    });
+    const totalDebt = roundMoney(rows.reduce((sum, r) => sum + r.debt, 0));
+    const overdue = roundMoney(rows.filter((r) => r.due_in != null && r.due_in < 0).reduce((sum, r) => sum + r.debt, 0));
+    res.json({
+      total_debt: totalDebt,
+      overdue,
+      suppliers: [...bySupplier.values()].sort((a, b) => b.debt - a.debt),
+      payables: rows,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo calcular el pago pendiente' });
+  }
+});
+
+/** Paga (todo o una parte) el saldo de una compra. El efectivo sale de la caja abierta. */
+router.post('/payables/:id/pay', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const id = String(req.params.id || '').trim();
+    const purchase = queryOne("SELECT * FROM inventory_requirements WHERE id = ? AND status = 'received'", [id]);
+    if (!purchase) return res.status(404).json({ error: 'Compra no encontrada' });
+    const debt = roundMoney(Number(purchase.total_amount || 0) - Number(purchase.paid_amount || 0));
+    if (debt <= 0) return res.status(409).json({ error: 'Esta compra ya está pagada' });
+    const amount = roundMoney(String(req.body?.amount ?? '').replace(',', '.'));
+    if (!(amount > 0)) return res.status(400).json({ error: 'Indica el monto a pagar' });
+    if (amount - debt > 0.004) return res.status(400).json({ error: `El monto supera el saldo (${debt.toFixed(2)})` });
+    const method = Object.prototype.hasOwnProperty.call(PAY_METHOD_LABELS, req.body?.method) ? req.body.method : 'cash';
+    const label = [purchase.supplier_name, purchase.document_number].filter(Boolean).join(' · ');
+
+    let cashMovementId = '';
+    const openRegister = method === 'cash' ? getOpenRegisterForUser(req.user) : null;
+    withTransaction((tx) => {
+      tx.run('UPDATE inventory_requirements SET paid_amount = ?, pay_method = ? WHERE id = ?',
+        [roundMoney(Number(purchase.paid_amount || 0) + amount), method, id]);
+      if (openRegister) {
+        cashMovementId = uuidv4();
+        tx.run(
+          'INSERT INTO cash_movements (id, register_id, user_id, type, amount, concept) VALUES (?, ?, ?, ?, ?, ?)',
+          [cashMovementId, openRegister.id, req.user.id, 'expense', amount, `Pago a proveedor${label ? ` ${label}` : ''}`.slice(0, 200)]
+        );
+      }
+      tx.run(
+        `INSERT INTO inventory_supplier_payments (id, requirement_id, supplier_id, amount, method, notes, cash_movement_id, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [uuidv4(), id, purchase.supplier_id || '', amount, method, String(req.body?.notes || '').slice(0, 200), cashMovementId, req.user.id]
+      );
+    });
+    logAudit({
+      actorUserId: req.user.id,
+      actorName: req.user.full_name || req.user.username || '',
+      action: 'supplier.payable.pay',
+      resourceType: 'inventory_requirement',
+      resourceId: id,
+      details: { amount, method, supplier: purchase.supplier_name || '' },
+    });
+    res.json({
+      success: true,
+      paid: amount,
+      debt: roundMoney(debt - amount),
+      cash_registered: Boolean(cashMovementId),
+      no_open_register: method === 'cash' && !openRegister,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo registrar el pago' });
+  }
 });
 
 router.get('/warehouses', authenticateToken, requireRole('admin'), (req, res) => {
@@ -1107,13 +1396,22 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
 
     // Solo lo pagado en efectivo sale de la caja abierta.
     const openRegister = getOpenRegisterForUser(req.user);
+    let receptionCashMovementId = '';
     if (openRegister && paidAmount > 0 && payMethod === 'cash') {
       const concept = purchaseLabel
         ? `Compra a ${purchaseLabel}`
         : `Compra por recepción (${requirement_id.slice(0, 8)})`;
+      receptionCashMovementId = uuidv4();
       runSql(
         'INSERT INTO cash_movements (id, register_id, user_id, type, amount, concept) VALUES (?, ?, ?, ?, ?, ?)',
-        [uuidv4(), openRegister.id, req.user.id, 'expense', paidAmount, concept.slice(0, 200)]
+        [receptionCashMovementId, openRegister.id, req.user.id, 'expense', paidAmount, concept.slice(0, 200)]
+      );
+    }
+    if (paidAmount > 0) {
+      runSql(
+        `INSERT INTO inventory_supplier_payments (id, requirement_id, supplier_id, amount, method, notes, cash_movement_id, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [uuidv4(), requirement_id, supplier?.id || '', paidAmount, payMethod, 'Pago al recibir', receptionCashMovementId, req.user.id]
       );
     }
     logAudit({
@@ -1659,12 +1957,31 @@ router.post('/warehouse-stock', authenticateToken, requireRole('admin'), (req, r
 });
 
 router.post('/suppliers', authenticateToken, requireRole('admin'), (req, res) => {
-  const { name, contact_name, phone, email, address } = req.body;
-  if (!name) return res.status(400).json({ error: 'Nombre es requerido' });
-  const restaurant = queryOne('SELECT id FROM restaurants LIMIT 1');
-  const id = uuidv4();
-  runSql('INSERT INTO suppliers (id, name, contact_name, phone, email, address, restaurant_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, name, contact_name || '', phone || '', email || '', address || '', restaurant?.id]);
-  res.status(201).json(queryOne('SELECT * FROM suppliers WHERE id = ?', [id]));
+  try {
+    ensureWarehouseTables();
+    const data = cleanSupplierInput(req.body);
+    const error = validateSupplier(data);
+    if (error) return res.status(400).json({ error });
+    const restaurant = queryOne('SELECT id FROM restaurants LIMIT 1');
+    const id = uuidv4();
+    runSql(
+      `INSERT INTO suppliers (id, name, legal_name, tax_id, contact_name, phone, email, address, payment_term, credit_days, notes, restaurant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, data.name, data.legal_name, data.tax_id, data.contact_name, data.phone, data.email, data.address,
+        data.payment_term, data.credit_days, data.notes, restaurant?.id]
+    );
+    logAudit({
+      actorUserId: req.user.id,
+      actorName: req.user.full_name || req.user.username || '',
+      action: 'supplier.create',
+      resourceType: 'supplier',
+      resourceId: id,
+      details: { name: data.name },
+    });
+    res.status(201).json(queryOne('SELECT * FROM suppliers WHERE id = ?', [id]));
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo crear el proveedor' });
+  }
 });
 
 router.post('/purchase-orders', authenticateToken, requireRole('admin'), (req, res) => {
