@@ -157,18 +157,26 @@ function getOrderWithItems(orderId) {
  * @param {object} body - mismo cuerpo que POST /orders
  * @param {{ kind: 'customer' | 'staff' | 'public_qr' | 'public_customer', user?: object, customerId?: string }} actor
  */
+/** Producto marcado «Agotado»: no se puede agregar a una cuenta. */
+function assertProductNotSoldOut(product) {
+  if (product && String(product.sold_out_at || '').trim()) {
+    throw new Error(`${product.name} está agotado`);
+  }
+}
+
 function buildComboOrderLine(tx, orderId, item) {
   const comboId = String(item.combo_id || '').trim();
   const combo = tx.queryOne('SELECT * FROM combos WHERE id = ? AND IFNULL(active, 1) = 1', [comboId]);
   if (!combo) throw new Error('Combo no encontrado o inactivo');
   const comboItems = tx.queryAll(
-    `SELECT ci.*, p.name AS product_name, p.production_area
+    `SELECT ci.*, p.name AS product_name, p.production_area, p.sold_out_at
      FROM combo_items ci
      LEFT JOIN products p ON p.id = ci.product_id
      WHERE ci.combo_id = ?`,
     [comboId],
   );
   if (!comboItems.length) throw new Error(`El combo "${combo.name}" no tiene productos configurados`);
+  comboItems.forEach((ci) => assertProductNotSoldOut({ name: ci.product_name, sold_out_at: ci.sold_out_at }));
   const qty = Number(item.quantity || 0);
   if (qty <= 0) throw new Error(`Cantidad inválida para combo ${combo.name}`);
   const unitPrice = Number(combo.price || 0);
@@ -208,6 +216,7 @@ function buildOrderLinesFromPayload(tx, orderId, items, { orderNow, restaurantSc
     const product = tx.queryOne('SELECT * FROM products WHERE id = ?', [item.product_id]);
     if (!product) throw new Error(`Producto no encontrado: ${item.product_id}`);
     assertProductAvailableForOrder(product, orderNow, restaurantSchedule);
+    assertProductNotSoldOut(product);
     const qty = Number(item.quantity || 0);
     if (qty <= 0) throw new Error(`Cantidad inválida para ${product.name}`);
     const productModifierId = String(product.modifier_id || '').trim();
@@ -585,6 +594,7 @@ function createOrderInTransaction(tx, orderId, body, actor) {
     const product = tx.queryOne('SELECT * FROM products WHERE id = ?', [item.product_id]);
     if (!product) throw new Error(`Producto no encontrado: ${item.product_id}`);
     assertProductAvailableForOrder(product, orderNow, restaurantSchedule);
+    assertProductNotSoldOut(product);
     const qty = Number(item.quantity || 0);
     if (qty <= 0) throw new Error(`Cantidad inválida para ${product.name}`);
     const productModifierId = String(product.modifier_id || '').trim();
@@ -907,6 +917,14 @@ function replaceOrderLinesInTransaction(tx, orderId, items, actor) {
   });
 
   const { addedLines } = attachExistingLineIdentity(existingItems, orderItems);
+  {
+    // Agotado: solo frena lo que se agrega o sube; lo ya pedido se queda.
+    const grownIds = new Set(computeAddedLineIds(existingItems, orderItems).map(String));
+    orderItems.forEach((line) => {
+      if (!grownIds.has(String(line.id)) || !line.product_id) return;
+      assertProductNotSoldOut(tx.queryOne('SELECT name, sold_out_at FROM products WHERE id = ?', [line.product_id]));
+    });
+  }
   if (
     addedLines.length
     && isMergeBlockedByDispatchedStation(

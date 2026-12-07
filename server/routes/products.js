@@ -3,7 +3,7 @@ const { schemaOnce } = require('../utils/schemaOnce');
 const { v4: uuidv4 } = require('uuid');
 const { queryAll, queryOne, runSql } = require('../database');
 const { authenticateToken, requireRole } = require('../middleware/auth');
-const { emitInventoryUpdate, emitStaffDataUpdate } = require('../socketBroadcast');
+const { emitInventoryUpdate, emitStaffDataUpdate, getSocketIo } = require('../socketBroadcast');
 const {
   attachScheduleStatus,
   filterAvailableProducts,
@@ -193,6 +193,47 @@ router.get('/', (req, res) => {
   }
   res.json(products);
 });
+
+/** Productos marcados «Agotado» (cocina, bar y caja los muestran en la comanda y la cuenta). */
+router.get('/sold-out', authenticateToken, (req, res) => {
+  const rows = queryAll(
+    "SELECT id, name, sold_out_at, sold_out_by FROM products WHERE COALESCE(TRIM(sold_out_at), '') <> '' ORDER BY name",
+  );
+  res.json(rows);
+});
+
+/** Marca o quita «Agotado»: no se puede agregar a una cuenta y se avisa al personal. */
+router.post(
+  '/:id/sold-out',
+  authenticateToken,
+  requireRole('admin', 'cajero', 'mozo', 'cocina', 'bar', 'produccion', 'master_admin'),
+  (req, res) => {
+    const product = queryOne('SELECT id, name FROM products WHERE id = ?', [req.params.id]);
+    if (!product) return res.status(404).json({ error: 'Producto no encontrado' });
+    const soldOut = req.body?.sold_out !== false;
+    const by = String(req.user?.full_name || req.user?.username || '').trim().slice(0, 80);
+    const at = soldOut ? new Date().toISOString() : '';
+    runSql(
+      "UPDATE products SET sold_out_at = ?, sold_out_by = ?, updated_at = datetime('now') WHERE id = ?",
+      [at, soldOut ? by : '', product.id],
+    );
+    const payload = {
+      product_id: product.id,
+      product_name: product.name,
+      sold_out: soldOut,
+      at: new Date().toISOString(),
+      by,
+      by_user_id: String(req.user?.id || ''),
+    };
+    const io = getSocketIo();
+    if (io) {
+      try { io.emit('product-sold-out', payload); } catch (_) { /* noop */ }
+    }
+    emitInventoryUpdate({ productId: product.id });
+    emitStaffDataUpdate({ domain: 'catalog' });
+    return res.json({ id: product.id, name: product.name, sold_out_at: at, sold_out_by: soldOut ? by : '' });
+  },
+);
 
 router.get('/:id', (req, res) => {
   const product = queryOne('SELECT p.*, c.name as category_name FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id = ?', [req.params.id]);

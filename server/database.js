@@ -1998,6 +1998,9 @@ async function initDatabase() {
     addProductColIfMissing('schedule_type', "ALTER TABLE products ADD COLUMN schedule_type TEXT DEFAULT 'personalizado'");
     addProductColIfMissing('catalog_listed_at', "ALTER TABLE products ADD COLUMN catalog_listed_at TEXT DEFAULT ''");
     addProductColIfMissing('last_paid_sale_at', "ALTER TABLE products ADD COLUMN last_paid_sale_at TEXT DEFAULT ''");
+    // Agotado manual (cocina, bar, caja o mozo): no se puede agregar a una cuenta hasta quitarlo.
+    addProductColIfMissing('sold_out_at', "ALTER TABLE products ADD COLUMN sold_out_at TEXT DEFAULT ''");
+    addProductColIfMissing('sold_out_by', "ALTER TABLE products ADD COLUMN sold_out_by TEXT DEFAULT ''");
     addProductColIfMissing('idle_sales_days', 'ALTER TABLE products ADD COLUMN idle_sales_days INTEGER NOT NULL DEFAULT 0');
     addProductColIfMissing('min_stock', 'ALTER TABLE products ADD COLUMN min_stock INTEGER NOT NULL DEFAULT 0');
     addProductColIfMissing('max_stock', 'ALTER TABLE products ADD COLUMN max_stock INTEGER NOT NULL DEFAULT 0');

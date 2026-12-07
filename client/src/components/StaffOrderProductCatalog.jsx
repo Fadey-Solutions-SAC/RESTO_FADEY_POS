@@ -83,18 +83,21 @@ export default function StaffOrderProductCatalog({
           const unitPrice = fmtMoney(unitAmount);
           const stockDisplay = stockText === '—' ? '—' : stockText;
           const promo = getProductPromotion(product, promotions, clock);
+          const soldOut = Boolean(String(product.sold_out_at || '').trim());
           return (
             <li key={product.id} className="min-w-0 max-w-full">
               <button
                 type="button"
-                onClick={() => onProductPick(product)}
+                disabled={soldOut}
+                onClick={() => { if (!soldOut) onProductPick(product); }}
                 className={`rf-order-catalog-row relative w-full max-w-full overflow-hidden rounded-md border bg-white py-2 pr-3 sm:py-2.5 text-left shadow-sm transition-shadow hover:shadow-md ${
                   promo ? 'border-orange-200 pl-9' : 'border-[color:var(--ui-border)] pl-3'
                 }`}
                 style={{
                   ...ROW_LAYOUT,
                   margin: 0,
-                  cursor: 'pointer',
+                  cursor: soldOut ? 'not-allowed' : 'pointer',
+                  opacity: soldOut ? 0.6 : 1,
                   font: 'inherit',
                   color: 'var(--ui-body-text)',
                 }}
@@ -107,7 +110,12 @@ export default function StaffOrderProductCatalog({
                       Combo
                     </span>
                   ) : null}
-                  {product.name}
+                  <span className={soldOut ? 'line-through text-[var(--ui-muted)]' : ''}>{product.name}</span>
+                  {soldOut ? (
+                    <span className="ml-1.5 inline-block rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                      Agotado
+                    </span>
+                  ) : null}
                 </span>
                 <span
                   style={{

@@ -20,6 +20,7 @@ import {
   isPagoPlanAvisoTitle,
 } from '../constants/masterNotifications';
 import {
+  archiveReservationCajaAviso,
   getSessionReservationCajaAvisos,
   removeSessionReservationCajaAviso,
   RESERVA_CAJA_AVISOS_EVENT,
@@ -119,6 +120,37 @@ function showOrderReadyToast(evt) {
       </div>
     ),
     { duration: ORDER_READY_TOAST_MS, id, position: 'top-center' },
+  );
+}
+
+const SOLD_OUT_TOAST_MS = 10000;
+
+/** Aviso a todo el personal: un producto se agotó o volvió a estar disponible. */
+function showSoldOutToast(evt, title, message) {
+  toast.custom(
+    (tt) => (
+      <div
+        className={`max-w-sm w-[min(100vw-2rem,22rem)] rounded-xl border-2 ${evt.sold_out ? 'border-red-500' : 'border-emerald-500'} bg-[var(--ui-surface)] shadow-xl px-4 py-3 text-[var(--ui-body-text)]`}
+        role="alert"
+      >
+        <div className="flex items-start gap-3">
+          <MdRestaurant className={`text-2xl shrink-0 mt-0.5 ${evt.sold_out ? 'text-red-500' : 'text-emerald-500'}`} />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold">{title}</p>
+            <p className="text-xs mt-1 text-[var(--ui-muted)]">{message}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => toast.dismiss(tt.id)}
+            className="p-1 rounded-lg hover:bg-[var(--ui-sidebar-hover)] text-[var(--ui-muted)]"
+            aria-label="Cerrar"
+          >
+            <MdClose />
+          </button>
+        </div>
+      </div>
+    ),
+    { duration: SOLD_OUT_TOAST_MS, id: `sold-out-${evt.product_id}`, position: 'top-center' },
   );
 }
 
@@ -360,12 +392,25 @@ export default function NotificationCenter({ className = '' }) {
       showOrderReadySystemNotification(evt);
     };
 
+    const onSoldOut = (evt) => {
+      if (!evt?.product_id || String(evt.by_user_id || '') === String(user.id)) return;
+      const title = evt.sold_out ? `${evt.product_name} se agotó` : `${evt.product_name} disponible de nuevo`;
+      const message = evt.sold_out
+        ? `Marcado por ${evt.by || 'el personal'}. Ya no se puede agregar a una cuenta.`
+        : `Habilitado por ${evt.by || 'el personal'}.`;
+      playNotificationSound('message', `sold-out-${evt.product_id}-${evt.at}`);
+      showSoldOutToast(evt, title, message);
+      archiveReservationCajaAviso({ id: `agotado-${evt.product_id}-${evt.at}`, title, message, created_at: evt.at });
+    };
+
     s.on('staff-chat-message', onMsg);
     s.on('waiter-order-ready', onOrderReady);
+    s.on('product-sold-out', onSoldOut);
     return () => {
       s.off('connect', join);
       s.off('staff-chat-message', onMsg);
       s.off('waiter-order-ready', onOrderReady);
+      s.off('product-sold-out', onSoldOut);
     };
   }, [canUseStaffChat, user?.id]);
 

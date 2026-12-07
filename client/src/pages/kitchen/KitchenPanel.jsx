@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ORDER_TYPES, formatTime, parseApiDate } from '../../utils/api';
-import ItemAdditionsTimers, { buildLineAdditions } from '../../components/ItemAdditionsTimers';
+import ItemAdditionsTimers, { buildLineAdditions, SoldOutBadge } from '../../components/ItemAdditionsTimers';
 import { getKitchenOrderNotesDisplay } from '../../utils/reservationKitchenNotes';
 import { useSocket, useSocketEmit } from '../../hooks/useSocket';
 import { useActiveInterval } from '../../hooks/useActiveInterval';
@@ -978,7 +978,7 @@ export default function KitchenPanel({ station, areaId: areaIdProp }) {
                       onClick={() => toggleItemAdditions(itemBusyKey)}
                       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleItemAdditions(itemBusyKey); } }}
                     >
-                      <p className="font-medium text-sm text-[var(--ui-body-text)]">{item.product_name}</p>
+                      <p className="font-medium text-sm text-[var(--ui-body-text)]">{item.product_name}<SoldOutBadge productId={item.product_id} /></p>
                       {item.variant_name && <p className="text-xs text-[var(--ui-muted)]">{item.variant_name}</p>}
                       {item.notes && <p className="text-xs text-[var(--ui-muted)] italic">{item.notes}</p>}
                       {openItemAdditions[itemBusyKey] ? (

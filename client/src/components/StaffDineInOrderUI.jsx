@@ -585,6 +585,7 @@ export default function StaffDineInOrderUI({
               const imgUrl = String(resolveMediaUrl(p.image || '') || '').trim();
               const promo = getProductPromotion(p, activePromotions, promotionClock);
               const unitAmount = orderingProductUnitPrice(p);
+              const soldOut = Boolean(String(p.sold_out_at || '').trim());
               const unitPrice = promo?.strike ? (
                 <PromotionPrice original={unitAmount} final={promo.final_price} formatCurrency={fmtMoney} />
               ) : (
@@ -597,6 +598,11 @@ export default function StaffDineInOrderUI({
                 >
                   <div className="relative aspect-square w-full shrink-0 overflow-hidden rounded-xl bg-[#f4f4f5]">
                     {promo ? <PromotionBadge label={promo.badge} type={promo.promotion.type} seed={promo.promotion.id} /> : null}
+                    {soldOut ? (
+                      <span className="absolute right-1.5 top-1.5 z-10 rounded-md bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                        Agotado
+                      </span>
+                    ) : null}
                     {imgUrl ? (
                       <img src={imgUrl} alt="" className="h-full w-full object-cover" />
                     ) : (
@@ -607,15 +613,18 @@ export default function StaffDineInOrderUI({
                     )}
                   </div>
                   <div className="flex flex-1 flex-col gap-1 px-1 pb-1 pt-2">
-                    <p className="line-clamp-2 min-h-[2.5rem] text-[13px] font-bold leading-snug text-[#111827]">{p.name}</p>
+                    <p className={`line-clamp-2 min-h-[2.5rem] text-[13px] font-bold leading-snug ${soldOut ? 'text-[#9ca3af] line-through' : 'text-[#111827]'}`}>{p.name}</p>
                     <p className="text-sm font-semibold tabular-nums text-[#111827]">{unitPrice}</p>
                     <button
                       type="button"
-                      onClick={() => onProductPick(p)}
-                      className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#f97316] px-2 py-2.5 text-[11px] font-bold uppercase tracking-wide text-white active:bg-[#ea580c]"
+                      disabled={soldOut}
+                      onClick={() => { if (!soldOut) onProductPick(p); }}
+                      className={`mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-[11px] font-bold uppercase tracking-wide text-white ${
+                        soldOut ? 'cursor-not-allowed bg-[#9ca3af]' : 'bg-[#f97316] active:bg-[#ea580c]'
+                      }`}
                     >
                       <MdShoppingCart className="text-base" aria-hidden />
-                      {productActionLabel || 'Agregar'}
+                      {soldOut ? 'Agotado' : (productActionLabel || 'Agregar')}
                     </button>
                   </div>
                 </article>

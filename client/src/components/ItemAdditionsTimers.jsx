@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
+import toast from 'react-hot-toast';
+import { MdBlock, MdCheckCircle } from 'react-icons/md';
 import { formatTime, parseApiDate } from '../utils/api';
+import useSoldOutProducts, { setProductSoldOut } from '../hooks/useSoldOutProducts';
 import { billLineKey } from '../utils/mesaOrderLines';
 
 /** Altas guardadas en `order_items.added_log` (JSON `[{ at, qty }]`). */
@@ -42,7 +45,13 @@ export function buildLineAdditions(item, order, { station } = {}) {
     const atD = parseApiDate(e.at);
     const readyD = parseApiDate(readyAt);
     const ready = readyD && atD && readyD.getTime() >= atD.getTime() ? readyAt : null;
-    return { ...e, readyAt: ready, orderNumber: order?.order_number ?? null };
+    return {
+      ...e,
+      readyAt: ready,
+      orderNumber: order?.order_number ?? null,
+      productId: String(item?.product_id || ''),
+      productName: String(item?.product_name || ''),
+    };
   }).sort((a, b) => (parseApiDate(a.at)?.getTime() || 0) - (parseApiDate(b.at)?.getTime() || 0));
 }
 
@@ -88,6 +97,56 @@ function formatElapsed(ms) {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
+/** Etiqueta «Agotado» junto al nombre del producto (comanda y cuenta). */
+export function SoldOutBadge({ productId }) {
+  const { isSoldOut } = useSoldOutProducts();
+  if (!productId || !isSoldOut(productId)) return null;
+  return (
+    <span className="ml-1.5 inline-block rounded bg-red-600 px-1.5 py-0.5 align-middle text-[9px] font-bold uppercase text-white">
+      Agotado
+    </span>
+  );
+}
+
+/** Botón «Marcar agotado» / «Quitar agotado» del producto de la fila. */
+function SoldOutToggle({ productId, productName }) {
+  const { isSoldOut } = useSoldOutProducts();
+  const [busy, setBusy] = useState(false);
+  if (!productId) return null;
+  const on = isSoldOut(productId);
+  const toggle = async (e) => {
+    e.stopPropagation();
+    if (busy) return;
+    setBusy(true);
+    try {
+      await setProductSoldOut(productId, !on);
+      toast.success(on ? `${productName || 'Producto'} disponible de nuevo` : `${productName || 'Producto'} marcado agotado`);
+    } catch (err) {
+      toast.error(err?.message || 'No se pudo cambiar el estado');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="pt-1.5">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={toggle}
+        onKeyDown={(e) => e.stopPropagation()}
+        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold disabled:opacity-50 ${
+          on
+            ? 'border-emerald-500 text-emerald-700 hover:bg-emerald-500/10'
+            : 'border-red-500 text-red-600 hover:bg-red-500/10'
+        }`}
+      >
+        {on ? <MdCheckCircle aria-hidden /> : <MdBlock aria-hidden />}
+        {on ? 'Quitar agotado' : 'Marcar agotado'}
+      </button>
+    </li>
+  );
+}
+
 /** Lista de altas con hora (Lima) y contador en vivo; se detiene cuando la línea está lista. */
 export default function ItemAdditionsTimers({ entries = [], showOrderNumber = false, className = '' }) {
   const [now, setNow] = useState(() => Date.now());
@@ -123,6 +182,7 @@ export default function ItemAdditionsTimers({ entries = [], showOrderNumber = fa
           </li>
         );
       })}
+      <SoldOutToggle productId={entries[0]?.productId} productName={entries[0]?.productName} />
     </ul>
   );
 }

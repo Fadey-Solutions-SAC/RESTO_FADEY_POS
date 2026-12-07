@@ -2,6 +2,20 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.26 — 2026-12-07
+
+- Producto «Agotado» (diseño aprobado con mockup).
+  - En el despliegue de altas de un producto (comanda de cocina/bar y cuenta de la mesa en Caja y Mesas) hay un botón «Marcar agotado» / «Quitar agotado». Pueden usarlo admin, cajero, mozo, cocina, bar y producción.
+  - El producto muestra la etiqueta «Agotado» en la comanda, en la cuenta y en el menú de Caja, Mesas y Auto pedido (tachado y sin poder agregarlo).
+  - El servidor no deja agregarlo a ninguna cuenta (pedido nuevo, sumar a la comanda, subir cantidad al modificar ni dentro de un combo). Lo que ya estaba pedido se queda.
+  - Se avisa al resto del personal con un mensaje y sonido, y queda en Avisos de la campana hasta cerrar sesión. Los menús abiertos se actualizan solos.
+  - Sigue agotado hasta que alguien lo quite; no se reinicia solo.
+  - API: `GET /api/products/sold-out` y `POST /api/products/:id/sold-out` (`{ sold_out: true|false }`); evento de socket `product-sold-out`. Columnas nuevas `products.sold_out_at` y `products.sold_out_by` (aprobadas en el chat).
+- Asistente Android: si arma pedidos con productos agotados, el servidor ahora responde con error «X está agotado»; para mostrar la etiqueta allá hay que cambiar ese repositorio.
+- Academia (revisión, sin cambio de código): los 23 videos están en `server/academyDefaultVideos.js` desde 1.2.5.13 y se cargan solos. No se ven porque el último instalador publicado (v1.2.51, 23-nov) es anterior; la PC revisada tenía la app 1.1.99. Falta publicar un instalador nuevo.
+- Pruebas: `tests/productSoldOut.test.js`. `npm run test:unit` pasa 30 de 30.
+- Verificado en el navegador con una base de prueba: marcar desde la comanda, etiqueta en comanda y menú de Mesas, no se agrega al tocarlo, y aviso en vivo cuando otro usuario lo quita.
+
 ## 1.2.5.25 — 2026-12-07
 
 - Hora y contador por producto en la comanda y en la cuenta de la mesa (diseño aprobado con mockup).
