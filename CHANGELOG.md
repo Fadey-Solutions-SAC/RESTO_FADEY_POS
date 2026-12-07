@@ -2,6 +2,15 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.20 — 2026-12-07
+
+- Academia: cada usuario ve solo los videos de los módulos que tiene habilitados, más los generales (Chat de Pix y Mensajes del equipo). Admin y maestro siguen viendo todos.
+  - Nueva columna `academy_videos.screen_module` (moduleId de la pantalla; vacío = todo el personal). El filtro se hace en el API (`GET /api/academy/videos`) con los mismos permisos del menú: permiso del usuario y plan (`userHasModule`), rol por defecto (cajero → Caja, mozo → Mesas, cocina/bar/producción → su estación, recepcionista → Hotelería) y negación explícita.
+  - Los 23 videos de fábrica quedan atados a su pantalla; en bases que ya los tenían se asignan una sola vez (`academy_video_screens_v1` en `app_settings`) sin pisar lo que el admin haya elegido.
+  - Al agregar o editar un video, el admin elige «Quién lo ve»: todo el personal o solo quien tiene una pantalla. En la lista ve a qué pantalla pertenece cada video.
+- Datos: el video se sigue reproduciendo desde YouTube, no desde el servidor del sistema; con el filtro cada usuario baja menos miniaturas.
+- Pendiente: no se probó la pantalla en el navegador con un usuario de otro rol; el filtro se probó en el API con cajero, mozo y cocina sobre una base de prueba.
+
 ## 1.2.5.19 — 2026-12-07
 
 - Almacén → Requerimiento y Recepción con una interfaz con color y jerarquía (`WarehouseFlowUi.jsx`, clases `rf-wh-*` en `index.css`):

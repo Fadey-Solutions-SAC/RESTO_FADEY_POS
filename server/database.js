@@ -1554,6 +1554,12 @@ async function initDatabase() {
         updated_at TEXT DEFAULT (datetime('now'))
       )
     `);
+    /** Pantalla del sistema a la que pertenece el video ('' = general, lo ve todo el personal). */
+    try {
+      db.run("ALTER TABLE academy_videos ADD COLUMN screen_module TEXT DEFAULT ''");
+    } catch (_) {
+      /* la columna ya existe */
+    }
 
     db.run(`
       CREATE TABLE IF NOT EXISTS hotel_room_types (

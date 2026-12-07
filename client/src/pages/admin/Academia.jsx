@@ -19,7 +19,37 @@ const MODULE_LABELS = {
 };
 const MODULE_ORDER = Object.keys(MODULE_LABELS);
 
-const EMPTY_FORM = { url: '', title: '', module_key: 'primeros_pasos', description: '' };
+/** Pantalla del video (mismas claves que `SCREEN_MODULES` del API). Cada usuario ve solo las suyas. */
+const SCREEN_LABELS = {
+  escritorio: 'Escritorio',
+  caja: 'Caja',
+  mesas: 'Mesas',
+  produccion: 'Producción',
+  cocina: 'Cocina',
+  bar: 'Bar',
+  delivery: 'Delivery',
+  hoteleria: 'Hotelería',
+  reservas: 'Reservas',
+  auto_pedido: 'Auto pedido',
+  ventas: 'Ventas',
+  productos: 'Productos',
+  clientes: 'Clientes',
+  fidelizacion: 'Fidelización',
+  creditos: 'Créditos',
+  ofertas: 'Promociones',
+  almacen: 'Control de recursos',
+  indicadores: 'Indicadores',
+  informes: 'Informes',
+  mi_restaurant: 'Mi empresa',
+  tiempo_trabajado: 'Recursos humanos',
+  configuracion: 'Configuración',
+};
+
+function screenLabel(key) {
+  return key ? (SCREEN_LABELS[key] || key) : 'Todo el personal';
+}
+
+const EMPTY_FORM = { url: '', title: '', module_key: 'primeros_pasos', screen_module: '', description: '' };
 
 /** Enlace de YouTube (watch, youtu.be, embed, shorts, live) o el ID de 11 caracteres. */
 function parseYoutubeId(raw) {
@@ -130,6 +160,7 @@ export default function Academia() {
       url: `https://youtu.be/${video.youtube_id}`,
       title: video.title,
       module_key: video.module_key,
+      screen_module: video.screen_module || '',
       description: video.description || '',
     });
   };
@@ -147,7 +178,13 @@ export default function Academia() {
     }
     setBusy(true);
     try {
-      const body = { url: form.url, title: form.title, module_key: form.module_key, description: form.description };
+      const body = {
+        url: form.url,
+        title: form.title,
+        module_key: form.module_key,
+        screen_module: form.screen_module || '',
+        description: form.description,
+      };
       const saved = form.id ? await api.put(`/academy/videos/${form.id}`, body) : await api.post('/academy/videos', body);
       toast.success(form.id ? 'Video actualizado' : 'Video agregado');
       setForm(null);
@@ -201,7 +238,11 @@ export default function Academia() {
           <h1 className="text-2xl font-bold text-[var(--ui-body-text)] flex items-center gap-2">
             <MdSchool className="text-[#185FA5]" /> Academia
           </h1>
-          <p className="text-sm text-[var(--ui-muted)]">Videos para aprender a usar el sistema</p>
+          <p className="text-sm text-[var(--ui-muted)]">
+            {canManage
+              ? 'Videos para aprender a usar el sistema. Cada usuario ve solo los de sus módulos.'
+              : 'Videos de los módulos que usted tiene habilitados'}
+          </p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <label className="relative flex-1 sm:w-64 sm:flex-none">
@@ -315,7 +356,9 @@ export default function Academia() {
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-2 block text-sm font-semibold text-[var(--ui-body-text)]">{video.title}</span>
                       <span className="mt-0.5 block text-xs text-[var(--ui-muted)]">
-                        {moduleLabel(video.module_key)}{active ? ' · Reproduciendo' : ''}
+                        {moduleLabel(video.module_key)}
+                        {canManage ? ` · ${screenLabel(video.screen_module)}` : ''}
+                        {active ? ' · Reproduciendo' : ''}
                       </span>
                     </span>
                   </button>
@@ -367,6 +410,14 @@ export default function Academia() {
             <label className="block text-sm">Módulo
               <select className="input-field mt-1" value={form.module_key} onChange={(e) => setForm({ ...form, module_key: e.target.value })}>
                 {MODULE_ORDER.map((key) => <option key={key} value={key}>{MODULE_LABELS[key]}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm">Quién lo ve
+              <select className="input-field mt-1" value={form.screen_module} onChange={(e) => setForm({ ...form, screen_module: e.target.value })}>
+                <option value="">Todo el personal</option>
+                {Object.keys(SCREEN_LABELS).map((key) => (
+                  <option key={key} value={key}>Solo quien tiene {SCREEN_LABELS[key]}</option>
+                ))}
               </select>
             </label>
             <label className="block text-sm">Descripción (opcional)
