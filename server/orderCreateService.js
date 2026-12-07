@@ -19,6 +19,7 @@ const { allRequiredStationsReady, isStationCompleteForStation } = require('./uti
 const { collectOrderProductionAreaIds, isHotelLodgingItem } = require('./utils/productionArea');
 const { tableNumbersMatch } = require('./utils/tableNumberMatch');
 const { deductNonTransformedStockTx, addQuantityToWarehouseTx } = require('./warehouseStock');
+const { newAddedLog } = require('./utils/orderLineAddedLog');
 const {
   productWarehouseIdForCaja,
   cajaIdFromTable,
@@ -307,22 +308,23 @@ function insertOrderLineRows(tx, orderItems, { highlightNew = false, highlightId
       highlightNew || (highlightIdSet instanceof Set && highlightIdSet.has(String(item.id)));
     const highlightAt = shouldHighlight ? null : (item.kitchen_highlight_at || null);
     const promoValues = promoColumnValues(item);
+    const addedLog = item.added_log !== undefined ? String(item.added_log || '') : newAddedLog(item.quantity);
     tx.run(
       `INSERT INTO order_items (
         id, order_id, product_id, product_name, variant_name, quantity, unit_price, subtotal, notes,
         original_unit_price, promo_discount, promotion_id, promotion_label,
-        station_cocina_ready_at, station_bar_ready_at, kitchen_highlight_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${shouldHighlight ? "datetime('now')" : '?'})`,
+        station_cocina_ready_at, station_bar_ready_at, added_log, kitchen_highlight_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${shouldHighlight ? "datetime('now')" : '?'})`,
       shouldHighlight
         ? [
           item.id, item.order_id, item.product_id, item.product_name, item.variant_name,
           item.quantity, item.unit_price, item.subtotal, item.notes, ...promoValues,
-          item.station_cocina_ready_at || null, item.station_bar_ready_at || null,
+          item.station_cocina_ready_at || null, item.station_bar_ready_at || null, addedLog,
         ]
         : [
           item.id, item.order_id, item.product_id, item.product_name, item.variant_name,
           item.quantity, item.unit_price, item.subtotal, item.notes, ...promoValues,
-          item.station_cocina_ready_at || null, item.station_bar_ready_at || null, highlightAt,
+          item.station_cocina_ready_at || null, item.station_bar_ready_at || null, addedLog, highlightAt,
         ],
     );
     if (usedWarehouse) {
@@ -761,11 +763,11 @@ function createOrderInTransaction(tx, orderId, body, actor) {
       : '';
     tx.run(
       `INSERT INTO order_items (id, order_id, product_id, product_name, variant_name, quantity, unit_price, subtotal, notes,
-        original_unit_price, promo_discount, promotion_id, promotion_label)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        original_unit_price, promo_discount, promotion_id, promotion_label, added_log)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         item.id, item.order_id, item.product_id, item.product_name, item.variant_name, item.quantity, item.unit_price,
-        item.subtotal, item.notes, ...promoColumnValues(item),
+        item.subtotal, item.notes, ...promoColumnValues(item), newAddedLog(item.quantity),
       ]
     );
     if (usedWarehouse) {

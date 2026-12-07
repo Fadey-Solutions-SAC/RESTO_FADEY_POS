@@ -425,6 +425,7 @@ import {
 } from '../../utils/mesaMapTableVisual';
 import { readGetCache, invalidateGetCache, REGISTER_STATE_CACHE_PATHS } from '../../utils/offlinePos';
 import GitClientesCajaModal from '../../components/GitClientesCajaModal';
+import ItemAdditionsTimers, { additionsByBillKey, productionAreaMap } from '../../components/ItemAdditionsTimers';
 import {
   MdPointOfSale, MdTableRestaurant, MdReceipt,
   MdCheckCircle, MdAttachMoney, MdPeople, MdClose, MdAdd,
@@ -973,6 +974,8 @@ export default function POSPanel() {
   const tableDetailIdRef = useRef(null);
   const checkoutInFlightRef = useRef(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [openBillLineKey, setOpenBillLineKey] = useState('');
+  const toggleBillLineAdditions = (key) => setOpenBillLineKey((k) => (k === key ? '' : key));
   const showBillRef = useRef(false);
   const showMenuRef = useRef(false);
   const editSessionInitialParaLlevarRef = useRef(false);
@@ -5290,6 +5293,11 @@ export default function POSPanel() {
                 </p>
                 {(() => {
                   const lines = mergedProductsOnTable(tableDetail, productsById);
+                  const lineAdditions = additionsByBillKey(
+                    tableDetail.orders,
+                    (it) => hydratePosOrderItem(it, productsById),
+                    productionAreaMap(productsById ? [...productsById.values()] : []),
+                  );
                   const totalMesa = (tableDetail.orders || []).reduce((s, o) => s + getOrderChargeTotal(o), 0);
                   if (!lines.length) {
                     return <p className="text-center text-[var(--ui-muted)] py-6 text-sm">No hay productos para mostrar.</p>;
@@ -5300,7 +5308,12 @@ export default function POSPanel() {
                         {lines.map((row) => (
                           <li
                             key={row.key}
-                            className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] gap-2 items-baseline border-b border-[color:var(--ui-border)] pb-1.5 last:border-0 last:pb-0"
+                            role="button"
+                            tabIndex={0}
+                            title="Ver hora de cada alta"
+                            onClick={() => toggleBillLineAdditions(row.key)}
+                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleBillLineAdditions(row.key); } }}
+                            className="grid cursor-pointer grid-cols-[2.5rem_minmax(0,1fr)_auto] gap-2 items-baseline border-b border-[color:var(--ui-border)] pb-1.5 last:border-0 last:pb-0 hover:bg-[var(--ui-sidebar-hover)]"
                           >
                             <span className="tabular-nums font-semibold text-[var(--ui-body-text)] text-right">
                               {row.qty}
@@ -5311,6 +5324,13 @@ export default function POSPanel() {
                             <span className="shrink-0 tabular-nums font-medium text-[var(--ui-accent-muted)]">
                               {formatCurrency(row.subtotal)}
                             </span>
+                            {openBillLineKey === row.key ? (
+                              <ItemAdditionsTimers
+                                className="col-span-3 mb-1 ml-[2.5rem]"
+                                showOrderNumber
+                                entries={lineAdditions.get(row.key) || []}
+                              />
+                            ) : null}
                           </li>
                         ))}
                       </ul>
@@ -6063,6 +6083,11 @@ export default function POSPanel() {
         {viewOrdersModal?.table ? (() => {
           const tbl = viewOrdersModal.table;
           const lines = mergedProductsOnTable(tbl, productsById);
+                  const lineAdditions = additionsByBillKey(
+                    tbl.orders,
+                    (it) => hydratePosOrderItem(it, productsById),
+                    productionAreaMap(productsById ? [...productsById.values()] : []),
+                  );
           const totalMesa = (tbl.orders || []).reduce((s, o) => s + getOrderChargeTotal(o), 0);
           return (
             <div className="max-h-[min(70vh,480px)] overflow-y-auto space-y-3 pr-1 text-[var(--ui-body-text)]">
@@ -6077,7 +6102,12 @@ export default function POSPanel() {
                   {lines.map((row) => (
                     <li
                       key={row.key}
-                      className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] gap-2 items-baseline border-b border-[color:var(--ui-border)] pb-1.5 last:border-0 last:pb-0"
+                      role="button"
+                      tabIndex={0}
+                      title="Ver hora de cada alta"
+                      onClick={() => toggleBillLineAdditions(row.key)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleBillLineAdditions(row.key); } }}
+                      className="grid cursor-pointer grid-cols-[2.5rem_minmax(0,1fr)_auto] gap-2 items-baseline border-b border-[color:var(--ui-border)] pb-1.5 last:border-0 last:pb-0 hover:bg-[var(--ui-sidebar-hover)]"
                     >
                       <span className="tabular-nums font-semibold text-[var(--ui-body-text)] text-right">
                         {row.qty}
@@ -6088,6 +6118,13 @@ export default function POSPanel() {
                       <span className="shrink-0 tabular-nums font-medium text-[var(--ui-accent-muted)]">
                         {formatCurrency(row.subtotal)}
                       </span>
+                      {openBillLineKey === row.key ? (
+                        <ItemAdditionsTimers
+                          className="col-span-3 mb-1 ml-[2.5rem]"
+                          showOrderNumber
+                          entries={lineAdditions.get(row.key) || []}
+                        />
+                      ) : null}
                     </li>
                   ))}
                 </ul>

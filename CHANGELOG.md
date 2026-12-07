@@ -2,6 +2,19 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.25 — 2026-12-07
+
+- Hora y contador por producto en la comanda y en la cuenta de la mesa (diseño aprobado con mockup).
+  - Cocina y bar (`KitchenPanel.jsx`): al tocar un producto de la comanda se ven sus altas («2 · alta 01:29 p. m.») con un contador en vivo (mm:ss).
+  - Cuenta de la mesa en Caja (detalle de la mesa y «Pedidos») y en Mesas («Ver pedido»): al tocar una fila se ven todas las altas de ese producto, con hora, número de comanda y contador. Si la estación ya lo marcó, se ve en verde «listo HH:MM · N min» y el contador se detiene.
+  - Hora del negocio (America/Lima). Componente nuevo `client/src/components/ItemAdditionsTimers.jsx`.
+- Columna nueva `order_items.added_log` (JSON `[{ at, qty }]`, aprobada en el chat): cada alta guarda su hora. Al «Modificar pedido» se conserva; si sube la cantidad se agrega un alta con la hora actual y si baja se quitan primero las más recientes. Cobro o traslado parcial reparte las altas (`server/utils/orderLineAddedLog.js`).
+- Las líneas creadas antes de esta versión no tienen el dato: se muestran con la hora de la comanda y «(aprox.)».
+- API: los ítems de pedido traen `added_log`. Es un campo nuevo, no rompe el asistente Android; para que lo muestre hay que cambiar ese repositorio.
+- Pruebas: `tests/orderLineAddedLog.test.js`. `npm run test:unit` pasa 26 de 26.
+- Verificado en el navegador con una base de prueba: comanda en cocina, cuenta en Caja y en Mesas, contador en vivo y «listo» del bar.
+- Pendiente: otras áreas de producción (distintas de cocina y bar) no muestran «listo» en las altas; el contador sigue corriendo.
+
 ## 1.2.5.24 — 2026-12-07
 
 - Fase 4, punto 14: presentaciones en compras (diseño aprobado con mockup).

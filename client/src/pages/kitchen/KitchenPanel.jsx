@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ORDER_TYPES, formatTime, parseApiDate } from '../../utils/api';
+import ItemAdditionsTimers, { buildLineAdditions } from '../../components/ItemAdditionsTimers';
 import { getKitchenOrderNotesDisplay } from '../../utils/reservationKitchenNotes';
 import { useSocket, useSocketEmit } from '../../hooks/useSocket';
 import { useActiveInterval } from '../../hooks/useActiveInterval';
@@ -609,6 +610,11 @@ export default function KitchenPanel({ station, areaId: areaIdProp }) {
   const ARRIVAL_OVERDUE_MS = delayMinutes > 0 ? delayMinutes * 60000 : KITCHEN_ARRIVAL_OVERDUE_MS;
   const PREP_OVERDUE_MS = delayMinutes > 0 ? delayMinutes * 60000 : KITCHEN_PREP_OVERDUE_MS;
 
+  const [openItemAdditions, setOpenItemAdditions] = useState({});
+  const toggleItemAdditions = (key) => {
+    setOpenItemAdditions((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
   const getOrderTimerAnchor = (order) => {
     return order?.created_at || getStationPreparingAt(order, areaId);
   };
@@ -964,10 +970,23 @@ export default function KitchenPanel({ station, areaId: areaIdProp }) {
                     }`}
                   >
                     <span className="bg-[var(--ui-surface-2)] border border-[color:var(--ui-border)] text-[var(--ui-body-text)] w-6 h-6 rounded flex items-center justify-center text-sm font-bold flex-shrink-0">{item.quantity}</span>
-                    <div className="flex-1 min-w-0">
+                    <div
+                      className="flex-1 min-w-0 cursor-pointer"
+                      role="button"
+                      tabIndex={0}
+                      title="Ver hora de cada alta"
+                      onClick={() => toggleItemAdditions(itemBusyKey)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleItemAdditions(itemBusyKey); } }}
+                    >
                       <p className="font-medium text-sm text-[var(--ui-body-text)]">{item.product_name}</p>
                       {item.variant_name && <p className="text-xs text-[var(--ui-muted)]">{item.variant_name}</p>}
                       {item.notes && <p className="text-xs text-[var(--ui-muted)] italic">{item.notes}</p>}
+                      {openItemAdditions[itemBusyKey] ? (
+                        <ItemAdditionsTimers
+                          className="mt-1"
+                          entries={buildLineAdditions(item, order, { station: areaId })}
+                        />
+                      ) : null}
                     </div>
                     {usesItemLevelReady && isComandaPreparingForStation(order) ? (
                       <button

@@ -2194,6 +2194,8 @@ async function initDatabase() {
     addOrderItemColIfMissing('promotion_id', "ALTER TABLE order_items ADD COLUMN promotion_id TEXT DEFAULT ''");
     addOrderItemColIfMissing('promotion_label', "ALTER TABLE order_items ADD COLUMN promotion_label TEXT DEFAULT ''");
     addOrderItemColIfMissing('stock_warehouse_id', "ALTER TABLE order_items ADD COLUMN stock_warehouse_id TEXT DEFAULT ''");
+    // Altas de la línea: JSON [{ at, qty }] (hora en que se agregó cada unidad).
+    addOrderItemColIfMissing('added_log', "ALTER TABLE order_items ADD COLUMN added_log TEXT DEFAULT ''");
 
     const reservationColumns = queryAll('PRAGMA table_info(reservations)');
     const addReservationColIfMissing = (colName, ddl) => {

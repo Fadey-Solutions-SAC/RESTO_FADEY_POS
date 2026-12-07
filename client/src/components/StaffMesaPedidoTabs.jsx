@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { groupTableOrderItemsForBill, getStaffOrderStatusUi } from '../utils/mesaOrderLines';
+import ItemAdditionsTimers, { additionsByBillKey, productionAreaMap } from './ItemAdditionsTimers';
 
 const defaultLabels = {
   add: 'Agregar pedido',
@@ -21,6 +22,8 @@ export default function StaffMesaPedidoTabs({
   /** Identificador de mesa/contexto: al cambiar se carga la preferencia de unión guardada */
   resetKey,
   className = '',
+  /** Productos del menú: dan la estación (cocina/bar) para marcar «listo» en las altas. */
+  products = [],
 }) {
   const labels = { ...defaultLabels, ...labelsProp };
   const [panel, setPanel] = useState('add');
@@ -30,6 +33,11 @@ export default function StaffMesaPedidoTabs({
   }, [resetKey]);
 
   const rowsToShow = useMemo(() => groupTableOrderItemsForBill(orders), [orders]);
+  const additionsByKey = useMemo(
+    () => additionsByBillKey(orders, null, productionAreaMap(products)),
+    [orders, products],
+  );
+  const [openKey, setOpenKey] = useState('');
 
   /** Total cuenta mesa: suma de totales de pedidos; si no hay total, suma de subtotales por ítem */
   const totalMesa = useMemo(() => {
@@ -84,9 +92,14 @@ export default function StaffMesaPedidoTabs({
                 {rowsToShow.map((row) => {
                   const st = getStaffOrderStatusUi(row.status);
                   return (
+                    <div key={row.key} className="border-b border-[color:var(--ui-border)]">
                     <div
-                      key={row.key}
-                      className="flex items-center gap-1 py-1.5 border-b border-[color:var(--ui-border)] text-sm text-[var(--ui-body-text)]"
+                      role="button"
+                      tabIndex={0}
+                      title="Ver hora de cada alta"
+                      onClick={() => setOpenKey((k) => (k === row.key ? '' : row.key))}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenKey((k) => (k === row.key ? '' : row.key)); } }}
+                      className="flex cursor-pointer items-center gap-1 py-1.5 text-sm text-[var(--ui-body-text)] hover:bg-[var(--ui-sidebar-hover)]"
                     >
                       <span className="flex-1 min-w-0 flex items-center gap-1.5">
                         <span className="min-w-0 break-words leading-snug">{row.name}</span>
@@ -103,6 +116,14 @@ export default function StaffMesaPedidoTabs({
                       <span className="w-[5.25rem] text-right tabular-nums font-semibold text-[var(--ui-body-text)] shrink-0">
                         {formatCurrency(row.subtotal)}
                       </span>
+                    </div>
+                    {openKey === row.key ? (
+                      <ItemAdditionsTimers
+                        className="mb-2 ml-2"
+                        showOrderNumber
+                        entries={additionsByKey.get(row.key) || []}
+                      />
+                    ) : null}
                     </div>
                   );
                 })}

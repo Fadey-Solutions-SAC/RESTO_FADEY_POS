@@ -1,3 +1,5 @@
+const { parseAddedLog, serializeAddedLog, adjustAddedLog } = require('./orderLineAddedLog');
+
 /** Clave de línea para detectar retiros completos (alineado con caja/mesas). */
 function staffLineKey(item) {
   return [
@@ -149,6 +151,11 @@ function orderLineStaffKeyFromBuiltRow(row) {
 function attachExistingLineIdentity(existingRows, builtLines) {
   const pool = (existingRows || []).map((row) => ({ row, taken: false }));
   const addedLines = [];
+  const builtKeyCount = new Map();
+  for (const line of builtLines || []) {
+    const k = orderLineStaffKeyFromBuiltRow(line);
+    builtKeyCount.set(k, (builtKeyCount.get(k) || 0) + 1);
+  }
   for (const line of builtLines || []) {
     const explicitId = String(line.id || '').trim();
     let hit = null;
@@ -176,6 +183,22 @@ function attachExistingLineIdentity(existingRows, builtLines) {
       line.station_bar_ready_at = null;
       line.kitchen_highlight_at = null;
     }
+    // Altas: si Caja juntó en una fila varias líneas iguales, conservar la hora de cada una.
+    let logQty = oldQty;
+    const logs = [hit.row.added_log];
+    const lineKey = orderLineStaffKeyFromBuiltRow(line);
+    if (newQty > oldQty && builtKeyCount.get(lineKey) === 1) {
+      for (const p of pool) {
+        if (p.taken || orderLineStaffKeyFromDbRow(p.row) !== lineKey) continue;
+        const q = Math.max(0, Number(p.row.quantity || 0));
+        if (logQty + q > newQty) continue;
+        p.taken = true;
+        logQty += q;
+        logs.push(p.row.added_log);
+      }
+    }
+    const combined = serializeAddedLog(logs.flatMap((raw) => parseAddedLog(raw)));
+    line.added_log = adjustAddedLog(combined, logQty, newQty);
   }
   return { addedLines };
 }
