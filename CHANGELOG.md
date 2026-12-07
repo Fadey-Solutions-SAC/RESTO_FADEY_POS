@@ -2,6 +2,19 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.6.1 — 2026-12-07
+
+- Fase 4, punto 15: vencimientos y lotes (diseño aprobado con mockup).
+  - Recepción: columnas opcionales «Vence» y «Lote» por producto, también en las filas «Adicional». Una fecha a 30 días o menos se marca al momento (rojo a 15 días o menos).
+  - Control de Recursos → Vencimientos (vista nueva): vencidos, vencen en 15 días, vencen en 30 días y valor en riesgo; lista por fecha con lote, estado en color, lo que queda y su valor; filtros por estado y tipo; Excel.
+  - «Dar de baja» en un lote vencido saca lo que queda del stock como merma por vencimiento (productos por almacén, insumos en el kardex), con confirmación.
+  - Aviso en Escritorio y en Recepción: «N vencidos y M vencen en 15 días · Ver vencimientos». Solo para administradores con el submódulo.
+  - Lo que queda de cada lote se estima suponiendo que se usa primero lo más antiguo; ventas, recetas y kardex no cambian.
+  - API: `GET /api/inventory/expirations` (`?summary=1`), `POST /api/inventory/expirations/:id/dispose`; `expires_on` y `lot_code` en cada línea de `POST /receptions/receive`. Tabla nueva `inventory_lots`. Submódulo nuevo `almacen:vencimientos` (apagado en plan básico).
+- Pruebas: `tests/expirations.test.js`. `npm run test:unit` pasa 30 de 30.
+- Verificado en el navegador con una base de prueba: aviso en Escritorio, vista Vencimientos, baja de un lote vencido, campos y aviso en Recepción.
+- Pendiente: si en la cocina usan primero un lote nuevo, lo que queda por lote puede no ser exacto (el control exacto por lote es parte del punto 17). Las compras cargadas directo en el kardex no piden vencimiento.
+
 ## 1.2.6.0 — 2026-12-07
 
 - Logo viejo en el instalador de PC (causa real): `npm run build` corre `scripts/generate-branding-assets.js`, que volvía a generar los iconos de PWA, navegador e instalador desde `resto-fadey-source.png` (logo anterior) y pisaba los del logo nuevo. Pasaba en cada instalador y en cada build de Render. Ahora, si existe `branding/resto-fadey-app-icon-source.jpg`, el generador deja esos iconos como están (`--force-icons` para regenerarlos).

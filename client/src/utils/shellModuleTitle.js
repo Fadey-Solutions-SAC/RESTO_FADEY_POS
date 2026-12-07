@@ -55,6 +55,7 @@ export const ALMACEN_SECTION_IDS = [
   'requerimiento',
   'recepcion',
   'proveedores',
+  'vencimientos',
   'ir_modulo_gastos',
 ];
 

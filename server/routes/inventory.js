@@ -185,6 +185,26 @@ function createWarehouseSchema() {
     )
   `);
   runSql('CREATE INDEX IF NOT EXISTS idx_purchase_presentations_item ON purchase_presentations(item_id)');
+  // Lotes de compra: uno por línea recibida, con vencimiento opcional. Lo que queda se estima en orden de llegada.
+  runSql(`
+    CREATE TABLE IF NOT EXISTS inventory_lots (
+      id TEXT PRIMARY KEY,
+      item_id TEXT NOT NULL,
+      item_kind TEXT NOT NULL DEFAULT 'product',
+      warehouse_id TEXT DEFAULT '',
+      requirement_id TEXT DEFAULT '',
+      lot_code TEXT DEFAULT '',
+      expires_on TEXT DEFAULT '',
+      quantity REAL NOT NULL DEFAULT 0,
+      unit_cost REAL DEFAULT 0,
+      disposed_qty REAL DEFAULT 0,
+      disposed_at TEXT DEFAULT NULL,
+      disposed_by TEXT DEFAULT '',
+      created_by TEXT DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+  runSql('CREATE INDEX IF NOT EXISTS idx_inventory_lots_item ON inventory_lots(item_id)');
   if (!expenseCols.some((c) => c.name === 'purchase_date')) {
     runSql('ALTER TABLE inventory_expenses ADD COLUMN purchase_date TEXT DEFAULT NULL');
     runSql(
@@ -1184,6 +1204,165 @@ function resolvePresentationLine(item) {
   };
 }
 
+/** Fecha de vencimiento válida (AAAA-MM-DD) o ''. */
+function parseExpiresOn(value) {
+  const raw = String(value || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return '';
+  const d = new Date(`${raw}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw ? '' : raw;
+}
+
+function insertReceptionLot({ itemId, itemKind, warehouseId, requirementId, item, quantity, unitCost, userId }) {
+  runSql(
+    `INSERT INTO inventory_lots (id, item_id, item_kind, warehouse_id, requirement_id, lot_code, expires_on, quantity, unit_cost, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [uuidv4(), itemId, itemKind, warehouseId || '', requirementId || '',
+      String(item?.lot_code || '').trim().slice(0, 40), parseExpiresOn(item?.expires_on),
+      quantity, unitCost, String(userId || '')]
+  );
+}
+
+function daysBetweenKeys(fromKey, toKey) {
+  return Math.round((Date.parse(`${toKey}T00:00:00Z`) - Date.parse(`${fromKey}T00:00:00Z`)) / 86400000);
+}
+
+/**
+ * Lotes con lo que queda de cada uno. Supone que se usa primero lo más antiguo:
+ * el stock actual se reparte entre los lotes más nuevos y los viejos quedan consumidos.
+ */
+function lotsWithRemaining() {
+  const lots = queryAll(
+    `SELECT l.*,
+            COALESCE(p.name, i.nombre, '') AS name,
+            CASE WHEN l.item_kind = 'insumo' THEN COALESCE(i.unidad_medida, '') ELSE 'und' END AS unit,
+            CASE WHEN l.item_kind = 'insumo' THEN COALESCE(i.stock_actual, 0) ELSE COALESCE(p.stock, 0) END AS item_stock,
+            COALESCE(w.name, '') AS warehouse_name
+       FROM inventory_lots l
+       LEFT JOIN products p ON p.id = l.item_id AND l.item_kind = 'product'
+       LEFT JOIN insumos i ON i.id = l.item_id AND l.item_kind = 'insumo'
+       LEFT JOIN warehouse_locations w ON w.id = l.warehouse_id
+      ORDER BY l.item_id, l.created_at DESC, l.rowid DESC`
+  );
+  const left = new Map();
+  return lots.map((lot) => {
+    if (!left.has(lot.item_id)) left.set(lot.item_id, Math.max(0, Number(lot.item_stock || 0)));
+    if (lot.disposed_at) return { ...lot, remaining: 0 };
+    const avail = left.get(lot.item_id);
+    const remaining = Math.round(Math.min(Number(lot.quantity || 0), avail) * 1000) / 1000;
+    left.set(lot.item_id, Math.max(0, avail - remaining));
+    return { ...lot, remaining };
+  });
+}
+
+function expirationStatus(remaining, daysLeft, disposedAt) {
+  if (disposedAt) return 'disposed';
+  if (!(remaining > 0)) return 'consumed';
+  if (daysLeft < 0) return 'expired';
+  if (daysLeft <= 15) return 'd15';
+  if (daysLeft <= 30) return 'd30';
+  return 'ok';
+}
+
+/** Lotes con vencimiento, con estado a 30 y 15 días. `?summary=1` devuelve solo los totales. */
+router.get('/expirations', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const today = getBusinessTodayDateKey(queryOne);
+    const recentKey = shiftBusinessDateKey(today, -30);
+    const summary = { expired: 0, within15: 0, within30: 0, value_at_risk: 0 };
+    const rows = [];
+    lotsWithRemaining().forEach((lot) => {
+      if (!lot.expires_on) return;
+      const daysLeft = daysBetweenKeys(today, lot.expires_on);
+      const status = expirationStatus(lot.remaining, daysLeft, lot.disposed_at);
+      const value = roundMoney(lot.remaining * Number(lot.unit_cost || 0));
+      if (status === 'expired') summary.expired += 1;
+      if (status === 'd15') summary.within15 += 1;
+      if (status === 'd30') summary.within30 += 1;
+      if (['expired', 'd15', 'd30'].includes(status)) summary.value_at_risk += value;
+      // Lo consumido o dado de baja solo se muestra si venció hace poco o vence más adelante.
+      if ((status === 'consumed' || status === 'disposed') && lot.expires_on < recentKey) return;
+      rows.push({
+        id: lot.id,
+        item_id: lot.item_id,
+        item_kind: lot.item_kind,
+        name: lot.name,
+        unit: lot.unit,
+        lot_code: lot.lot_code || '',
+        expires_on: lot.expires_on,
+        days_left: daysLeft,
+        status,
+        received_qty: Number(lot.quantity || 0),
+        remaining: lot.remaining,
+        unit_cost: Number(lot.unit_cost || 0),
+        value,
+        warehouse_name: lot.warehouse_name,
+        received_at: lot.created_at,
+        disposed_at: lot.disposed_at || null,
+      });
+    });
+    summary.value_at_risk = roundMoney(summary.value_at_risk);
+    if (String(req.query.summary || '') === '1') return res.json({ today, summary });
+    rows.sort((a, b) => a.expires_on.localeCompare(b.expires_on) || a.name.localeCompare(b.name));
+    res.json({ today, summary, lots: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudieron leer los vencimientos' });
+  }
+});
+
+/** Da de baja lo que queda de un lote: sale del stock como merma por vencimiento. */
+router.post('/expirations/:id/dispose', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const lot = lotsWithRemaining().find((l) => l.id === req.params.id);
+    if (!lot) return res.status(404).json({ error: 'Lote no encontrado' });
+    if (lot.disposed_at) return res.status(409).json({ error: 'Ese lote ya se dio de baja' });
+    const qty = lot.remaining;
+    if (!(qty > 0)) return res.status(400).json({ error: 'De ese lote ya no queda stock' });
+    const label = [lot.lot_code ? `lote ${lot.lot_code}` : '', lot.expires_on ? `vence ${lot.expires_on}` : ''].filter(Boolean).join(' · ');
+    if (lot.item_kind === 'insumo') {
+      withTransaction((tx) => {
+        kardexInventory.registrarAjusteSalida(tx, {
+          insumoId: lot.item_id,
+          cantidad: qty,
+          referencia: 'merma',
+          referenciaId: lot.id,
+          userId: req.user.id,
+          motivo: `Vencido${label ? ` · ${label}` : ''}`,
+        });
+      });
+    } else {
+      const product = queryOne('SELECT * FROM products WHERE id = ?', [lot.item_id]);
+      if (!product) return res.status(404).json({ error: 'El producto ya no existe' });
+      const rows = queryAll(
+        'SELECT * FROM inventory_warehouse_stocks WHERE product_id = ? AND quantity > 0 ORDER BY CASE WHEN warehouse_id = ? THEN 0 ELSE 1 END',
+        [product.id, lot.warehouse_id || '']
+      );
+      let pending = qty;
+      rows.forEach((row) => {
+        if (pending <= 0) return;
+        const take = Math.min(pending, Number(row.quantity || 0));
+        runSql('UPDATE inventory_warehouse_stocks SET quantity = ?, updated_at = datetime(\'now\') WHERE id = ?', [Number(row.quantity) - take, row.id]);
+        pending -= take;
+      });
+      if (pending > 0.0001) throw new Error('No hay stock suficiente en los almacenes para dar de baja ese lote');
+      const previousStock = Number(product.stock || 0);
+      const newStock = recalculateProductStock(product.id);
+      runSql(
+        'INSERT INTO inventory_logs (id, product_id, quantity_change, previous_stock, new_stock, reason, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [uuidv4(), product.id, -qty, previousStock, newStock, `Merma por vencimiento${label ? ` [${label}]` : ''}`, req.user.id]
+      );
+    }
+    runSql(
+      'UPDATE inventory_lots SET disposed_qty = ?, disposed_at = datetime(\'now\'), disposed_by = ? WHERE id = ?',
+      [qty, String(req.user.id || ''), lot.id]
+    );
+    res.json({ success: true, disposed_qty: qty, item_id: lot.item_id });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'No se pudo dar de baja el lote' });
+  }
+});
+
 /** Presentaciones de compra de varios productos o insumos, con la que se usó en la última compra. */
 router.get('/presentations', authenticateToken, requireRole('admin'), (req, res) => {
   try {
@@ -1346,6 +1525,7 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
              VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [uuidv4(), requirement_id, ins.id, qty, unitCost, totalCost, lineNote('Recepción kardex (insumo)'), req.user.id, purchaseDate, ...presentationCols]
         );
+        insertReceptionLot({ itemId: ins.id, itemKind: 'insumo', warehouseId: '', requirementId: requirement_id, item, quantity: qty, unitCost, userId: req.user.id });
         return;
       }
 
@@ -1394,6 +1574,7 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [uuidv4(), requirement_id, product.id, warehouse.id, qty, unitCost, totalCost, lineNote('Recepción de compra'), req.user.id, purchaseDate, ...presentationCols]
       );
+      insertReceptionLot({ itemId: product.id, itemKind: 'product', warehouseId: warehouse.id, requirementId: requirement_id, item, quantity: qty, unitCost, userId: req.user.id });
 
       // Como en Punto Fadey: el costo de compra pasa a ser el costo del producto y el precio de venta se corrige aquí.
       const salePrice = Number(String(item.sale_price ?? '').replace(',', '.'));

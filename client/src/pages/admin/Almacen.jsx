@@ -20,6 +20,7 @@ import DownloadExcelTxtButtons from '../../components/admin/DownloadExcelTxtButt
 import RequirementWorkspace from '../../components/admin/RequirementWorkspace';
 import { WarehouseCardHead, WarehouseFlowSteps, WarehouseStockBar, WarehouseTypeChip } from '../../components/admin/WarehouseFlowUi';
 import SuppliersPanel from '../../components/admin/SuppliersPanel';
+import ExpirationsPanel, { ExpirationsAlert } from '../../components/admin/ExpirationsPanel';
 import { formatCatalogNameInput } from '../../utils/catalogNameFormat';
 import {
   isUnidadUm,
@@ -48,6 +49,15 @@ function localDateInputValue(date = new Date()) {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+/** Aviso junto a la fecha de vencimiento escrita en Recepción (rojo a 15 días o menos, ámbar a 30). */
+function ReceptionExpiryHint({ value }) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const days = Math.round((Date.parse(`${value}T00:00:00Z`) - Date.parse(`${localDateInputValue()}T00:00:00Z`)) / 86400000);
+  if (days > 30) return null;
+  const text = days < 0 ? 'Ya vencido' : days === 0 ? 'Vence hoy' : `En ${days} día${days === 1 ? '' : 's'}`;
+  return <span className={`rf-wh-chip mt-1 ${days <= 15 ? 'rf-wh-chip--low' : 'rf-wh-chip--merma'}`}>{text}</span>;
 }
 
 /** Vacío cuando es 0: el cero se muestra solo como placeholder (evita "03"). */
@@ -335,6 +345,7 @@ const ALMACEN_VIEWS = [
   { id: 'requerimiento', label: 'Requerimiento' },
   { id: 'recepcion', label: 'Recepción' },
   { id: 'proveedores', label: 'Proveedores' },
+  { id: 'vencimientos', label: 'Vencimientos' },
   { id: 'ir_modulo_gastos', label: 'Gastos' },
 ];
 
@@ -1372,6 +1383,8 @@ export default function Almacen() {
           quantity: roundPresentationNumber(receptionBaseQty(item.product_id)),
           unit_cost: receptionBaseCost(item.product_id),
           sale_price: draft.sale_price !== '' && draft.sale_price != null ? Number(draft.sale_price) : undefined,
+          expires_on: draft.expires_on || '',
+          lot_code: String(draft.lot_code || '').trim(),
           ...(pres ? {
             presentation_id: pres.id,
             presentation_qty: Number(draft.quantity || 0),
@@ -1389,6 +1402,8 @@ export default function Almacen() {
       quantity: Number(line.quantity || 0),
       unit_cost: Number(line.unit_cost || 0),
       sale_price: line.lineKind === 'product' && line.sale_price ? Number(line.sale_price) : undefined,
+      expires_on: line.expires_on || '',
+      lot_code: String(line.lot_code || '').trim(),
     })).filter((item) => item.quantity > 0);
 
     const payloadItems = [...payloadFromReq, ...payloadExtra];
@@ -1625,8 +1640,23 @@ export default function Almacen() {
           />
         )}
 
+        {activeView === 'vencimientos' && (
+          <ExpirationsPanel
+            onGoToReception={() => {
+              setActiveView('recepcion');
+              setSearchParams({ view: 'recepcion' });
+            }}
+          />
+        )}
+
         {activeView === 'recepcion' && (
           <div className="space-y-4">
+            <ExpirationsAlert
+              onOpen={() => {
+                setActiveView('vencimientos');
+                setSearchParams({ view: 'vencimientos' });
+              }}
+            />
             {!openRequirements.requirements.length || !latestRequirement?.items?.length ? (
               <div className="rf-wh-card bg-white">
                 <div className="rf-wh-empty">
@@ -1831,7 +1861,7 @@ export default function Almacen() {
                   </WarehouseCardHead>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="rf-wh-table min-w-[62rem]">
+                  <table className="rf-wh-table min-w-[76rem]">
                     <thead>
                       <tr>
                         <th className="text-left w-12">
@@ -1851,6 +1881,8 @@ export default function Almacen() {
                         <th className="text-left min-w-[6rem]">Llega hoy</th>
                         <th className="text-right">Falta</th>
                         <th className="text-left min-w-[6.5rem]">Costo unit.</th>
+                        <th className="text-left min-w-[8.5rem]" title="Opcional: activa el aviso de vencimiento">Vence</th>
+                        <th className="text-left min-w-[6rem]">Lote</th>
                         <th className="text-left min-w-[6.5rem]">Precio venta</th>
                         <th className="text-right">Total</th>
                         <th className="w-28" />
@@ -1878,7 +1910,7 @@ export default function Almacen() {
                               <td className="p-2.5 text-[var(--ui-muted)]">{item.warehouse_name || '-'}</td>
                               <td className="p-2.5 text-right tabular-nums">{formatInsumoQty(item.suggested_qty)}</td>
                               <td className="p-2.5 text-right tabular-nums">{formatInsumoQty(item.received_qty)}</td>
-                              <td className="p-2.5" colSpan={6}>
+                              <td className="p-2.5" colSpan={8}>
                                 <span className="rf-wh-chip rf-wh-chip--insumo">Completo</span>
                               </td>
                             </tr>
@@ -1974,6 +2006,26 @@ export default function Almacen() {
                             })()}
                           </td>
                           <td className="p-2.5">
+                            <input
+                              type="date"
+                              aria-label={`Fecha de vencimiento de ${item.product_name}`}
+                              value={receptionForm[item.product_id]?.expires_on ?? ''}
+                              onChange={(e) => updateReceptionField(item.product_id, 'expires_on', e.target.value)}
+                              className="input-field py-1.5"
+                            />
+                            <ReceptionExpiryHint value={receptionForm[item.product_id]?.expires_on} />
+                          </td>
+                          <td className="p-2.5">
+                            <input
+                              maxLength={40}
+                              placeholder="Opcional"
+                              aria-label={`Lote de ${item.product_name}`}
+                              value={receptionForm[item.product_id]?.lot_code ?? ''}
+                              onChange={(e) => updateReceptionField(item.product_id, 'lot_code', e.target.value)}
+                              className="input-field py-1.5"
+                            />
+                          </td>
+                          <td className="p-2.5">
                             {item.item_type === 'insumo' ? (
                               <span className="text-xs text-[var(--ui-muted)]">—</span>
                             ) : (
@@ -2057,6 +2109,26 @@ export default function Almacen() {
                               value={line.unit_cost ?? ''}
                               onFocus={(e) => e.target.select()}
                               onChange={(e) => updateReceptionExtraField(line.lineId, 'unit_cost', e.target.value)}
+                              className="input-field py-1.5"
+                            />
+                          </td>
+                          <td className="p-2.5">
+                            <input
+                              type="date"
+                              aria-label={`Fecha de vencimiento de ${line.product_name}`}
+                              value={line.expires_on ?? ''}
+                              onChange={(e) => updateReceptionExtraField(line.lineId, 'expires_on', e.target.value)}
+                              className="input-field py-1.5"
+                            />
+                            <ReceptionExpiryHint value={line.expires_on} />
+                          </td>
+                          <td className="p-2.5">
+                            <input
+                              maxLength={40}
+                              placeholder="Opcional"
+                              aria-label={`Lote de ${line.product_name}`}
+                              value={line.lot_code ?? ''}
+                              onChange={(e) => updateReceptionExtraField(line.lineId, 'lot_code', e.target.value)}
                               className="input-field py-1.5"
                             />
                           </td>

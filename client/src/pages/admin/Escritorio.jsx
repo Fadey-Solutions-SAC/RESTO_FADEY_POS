@@ -21,6 +21,7 @@ import {
 } from '../../utils/productionArea';
 import { isCourtesyOrder, isDiscountOrder, summarizePaidSalesAccounts } from '../../utils/mesaOrderLines';
 import { getProductionAreaIcon, getProductionAreaSkin } from '../../utils/productionAreaUi';
+import { ExpirationsAlert } from '../../components/admin/ExpirationsPanel';
 
 const PAYMENT_METHOD_COLORS = {
   efectivo: '#10b981',
@@ -1038,6 +1039,7 @@ export default function Escritorio() {
 
   return (
     <div className="space-y-4">
+      <ExpirationsAlert onOpen={() => navigate('/admin/almacen?view=vencimientos')} />
       <div id="monitoreo-vivo" className="card p-4 scroll-mt-4">
         <div className="flex items-center gap-2 mb-3 min-w-0">
           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-600">

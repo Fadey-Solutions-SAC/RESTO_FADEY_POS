@@ -77,6 +77,7 @@
     "requerimiento": "Requisition",
     "recepcion": "Receiving",
     "proveedores": "Suppliers",
+    "vencimientos": "Expiry dates",
     "ir_modulo_gastos": "Expenses"
   },
   "informesSub": {
