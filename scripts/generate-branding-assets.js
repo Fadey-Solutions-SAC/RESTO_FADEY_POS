@@ -182,17 +182,27 @@ async function main() {
   const logoOnly = cropEmblemOnly(installSrc, installBg);
   await logoOnly.write(path.join(BRANDING, 'resto-fadey-logo.png'));
 
-  const icon192 = await composePwaIcon(logoOnly, 192);
-  const icon512 = await composePwaIcon(logoOnly, 512);
+  /**
+   * Logo nuevo (1.2.4.6): los iconos de PWA, navegador e instalador se hicieron a mano desde
+   * `branding/resto-fadey-app-icon-source.jpg` y están en el repo. Si ese archivo existe no se
+   * regeneran aquí: antes cada `npm run build` (instalador de PC y Render) los pisaba con el logo viejo.
+   */
+  const appIconSource = path.join(BRANDING, 'resto-fadey-app-icon-source.jpg');
+  if (fs.existsSync(appIconSource) && !process.argv.includes('--force-icons')) {
+    console.log('Iconos PWA/escritorio: se mantienen los del logo nuevo (resto-fadey-app-icon-source.jpg).');
+  } else {
+    const icon192 = await composePwaIcon(logoOnly, 192);
+    const icon512 = await composePwaIcon(logoOnly, 512);
 
-  await icon192.write(path.join(PUBLIC, 'pwa-icon-192.png'));
-  await icon512.write(path.join(PUBLIC, 'pwa-icon-512.png'));
-  await icon192.clone().resize(32, 32).write(path.join(PUBLIC, 'favicon-32.png'));
-  await icon512.clone().resize(180, 180).write(path.join(PUBLIC, 'apple-touch-icon.png'));
+    await icon192.write(path.join(PUBLIC, 'pwa-icon-192.png'));
+    await icon512.write(path.join(PUBLIC, 'pwa-icon-512.png'));
+    await icon192.clone().resize(32, 32).write(path.join(PUBLIC, 'favicon-32.png'));
+    await icon512.clone().resize(180, 180).write(path.join(PUBLIC, 'apple-touch-icon.png'));
 
-  /** Alias legacy (Electron / bandeja) — mismo arte que pwa-icon-*. */
-  await icon192.write(path.join(PUBLIC, 'icon-192.png'));
-  await icon512.write(path.join(PUBLIC, 'icon-512.png'));
+    /** Alias legacy (Electron / bandeja) — mismo arte que pwa-icon-*. */
+    await icon192.write(path.join(PUBLIC, 'icon-192.png'));
+    await icon512.write(path.join(PUBLIC, 'icon-512.png'));
+  }
 
   const legacy = ['favicon.svg'];
   legacy.forEach((name) => {
