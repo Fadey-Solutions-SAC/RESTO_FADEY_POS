@@ -1,11 +1,14 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { api, resolveMediaUrl, formatDateTime } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { getSocket } from '../hooks/useSocket';
 import StaffTeamChat from './StaffTeamChat';
-import FadeyAiChatPanel from './FadeyAiChatPanel';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+
+/* El chat de IA trae los gráficos (recharts): se baja aparte para no pesar en todas las pantallas. */
+const FadeyAiChatPanel = lazyWithRetry(() => import('./FadeyAiChatPanel'));
 import DevicePermissionsBanner from './DevicePermissionsBanner';
 import SwipeToDismiss from './SwipeToDismiss';
 import toast from 'react-hot-toast';
@@ -213,11 +216,20 @@ export default function NotificationCenter({ className = '' }) {
   useEffect(() => {
     if (!open || tab !== 'ia' || !pendingAiPrompt) return undefined;
     const prompt = pendingAiPrompt;
-    const t = setTimeout(() => {
+    let t;
+    let tries = 0;
+    const deliver = () => {
+      /* El panel puede seguir bajando su chunk: reintentar hasta ~10 s. */
+      if (!fadeyAiChatRef.current?.sendPrompt && tries < 40) {
+        tries += 1;
+        t = setTimeout(deliver, 250);
+        return;
+      }
       fadeyAiChatRef.current?.sendPrompt?.(prompt);
       setPendingAiPrompt('');
       fadeyAiChatRef.current?.focusInput?.();
-    }, 350);
+    };
+    t = setTimeout(deliver, 350);
     return () => clearTimeout(t);
   }, [open, tab, pendingAiPrompt]);
   useEffect(() => {
@@ -577,6 +589,7 @@ export default function NotificationCenter({ className = '' }) {
                 )}
                 {canUseFadeyAi ? (
                   <div className={tab === 'ia' ? 'h-full min-h-0 flex flex-col' : 'hidden'}>
+                    <Suspense fallback={<div className="flex-1 flex items-center justify-center"><div className="rf-loader rf-loader--md" /></div>}>
                     <FadeyAiChatPanel
                       ref={fadeyAiChatRef}
                       isActive={open && tab === 'ia'}
@@ -592,6 +605,7 @@ export default function NotificationCenter({ className = '' }) {
                           ]
                       }
                     />
+                    </Suspense>
                   </div>
                 ) : null}
                 {canUseStaffChat ? (

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import NotificationCenter from './NotificationCenter';
@@ -240,7 +240,9 @@ export default function Layout() {
               <div className="rf-loader rf-loader--md" />
             </div>
           ) : (
-            <Outlet />
+            <Suspense fallback={<div className="min-h-[40vh] flex items-center justify-center"><div className="rf-loader rf-loader--md" /></div>}>
+              <Outlet />
+            </Suspense>
           )}
         </main>
       </div>

@@ -4,7 +4,9 @@
  */
 const { queryAll, queryOne, runSql, withTransaction } = require('../database');
 
-function ensureSaleNumberSchema() {
+const { schemaOnce } = require('../utils/schemaOnce');
+/* Una vez por instancia de base: ver utils/schemaOnce.js. */
+const ensureSaleNumberSchema = schemaOnce('sale_number', function ensureSaleNumberSchemaNow() {
   runSql(`
     CREATE TABLE IF NOT EXISTS sale_sequence (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -20,7 +22,7 @@ function ensureSaleNumberSchema() {
       runSql('ALTER TABLE orders ADD COLUMN sale_number INTEGER');
     }
   }
-}
+});
 
 function currentSaleCount() {
   ensureSaleNumberSchema();

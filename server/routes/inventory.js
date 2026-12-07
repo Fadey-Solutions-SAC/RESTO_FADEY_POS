@@ -23,7 +23,15 @@ const WAREHOUSE_CATEGORY_NAMES = {
   supplies: 'INSUMOS',
 };
 
+const { runSchemaOnce } = require('../utils/schemaOnce');
+
+/* Tablas y columnas de Almacén: una vez por instancia de base. La siembra de almacenes sí corre siempre. */
 function ensureWarehouseTables() {
+  runSchemaOnce('warehouse', createWarehouseSchema);
+  seedDefaultWarehouses();
+}
+
+function createWarehouseSchema() {
   runSql(`
     CREATE TABLE IF NOT EXISTS warehouse_locations (
       id TEXT PRIMARY KEY,
@@ -186,6 +194,9 @@ function ensureWarehouseTables() {
       valuation REAL DEFAULT 0
     )
   `);
+}
+
+function seedDefaultWarehouses() {
   const principal = queryOne(
     "SELECT id FROM warehouse_locations WHERE LOWER(name) = LOWER('Almacen Principal') AND is_active = 1"
   );

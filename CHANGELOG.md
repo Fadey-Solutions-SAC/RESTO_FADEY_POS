@@ -2,6 +2,17 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.18 — 2026-12-07
+
+- Velocidad del cliente: las pantallas se cargan por separado al abrirlas (`React.lazy` con `client/src/utils/lazyWithRetry.js`). El archivo principal bajó de 3,5 MB a 788 KB (253 KB comprimido). Login, el marco del menú y los componentes de fondo siguen en el archivo principal.
+  - Tras iniciar sesión, Escritorio, Caja, Mesas, Producción, Ventas y Mi perfil se bajan en segundo plano para que sigan abriendo sin conexión (el service worker los guarda).
+  - Si después de un deploy falta un archivo de pantalla, la página se recarga una sola vez para traer la versión nueva.
+  - El chat de Fadey IA (con los gráficos) también se baja aparte; si se le manda una pregunta mientras carga, espera hasta tenerlo listo.
+  - El menú lateral no desaparece al cambiar de pantalla: el indicador de carga va dentro del contenido.
+- Servidor: los ajustes de esquema (tablas y columnas) de Almacén, numeración de ventas, unión de mesas, firma de contratos, RR. HH. y almacenes de Productos corren una vez por base abierta (`server/utils/schemaOnce.js`) y no en cada petición. Vuelven a correr si se restaura una copia. La creación de los almacenes por defecto sigue revisándose siempre.
+- Revisado: el escritorio ya usa SQLite nativo con WAL (no `sql.js`). Se corrigió `PROJECT_CONTEXT.md`.
+- Pendiente: no se probó la app de escritorio empaquetada ni el caso real de un deploy con la pestaña abierta.
+
 ## 1.2.5.17 — 2026-12-06
 
 - Almacén → nuevo submódulo **Proveedores** (`SuppliersPanel.jsx`, `?view=proveedores`), con el funcionamiento de Punto Fadey:

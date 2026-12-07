@@ -1,4 +1,5 @@
 const { v4: uuidv4 } = require('uuid');
+const { schemaOnce } = require('../utils/schemaOnce');
 const { queryAll, queryOne, runSql } = require('../database');
 const { getTableDisplayLabel } = require('../utils/tableDisplayLabel');
 const { loadActiveTableOrders, deriveTableStatus } = require('./tableOrdersQueryService');
@@ -17,7 +18,8 @@ function parseMemberIds(union) {
   }
 }
 
-function ensureTableUnionsSchema() {
+/* Una vez por instancia de base: ver utils/schemaOnce.js. */
+const ensureTableUnionsSchema = schemaOnce('table_unions', function ensureTableUnionsSchemaNow() {
   runSql(`
     CREATE TABLE IF NOT EXISTS table_unions (
       id TEXT PRIMARY KEY,
@@ -29,7 +31,7 @@ function ensureTableUnionsSchema() {
     )
   `);
   runSql('CREATE INDEX IF NOT EXISTS idx_table_unions_primary ON table_unions(primary_table_id)');
-}
+});
 
 function loadAllUnions() {
   ensureTableUnionsSchema();

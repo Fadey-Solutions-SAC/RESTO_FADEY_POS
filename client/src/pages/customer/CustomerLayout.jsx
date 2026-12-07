@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, Suspense } from 'react';
 import { Outlet, Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
@@ -115,7 +115,9 @@ export default function CustomerLayout() {
       </header>
 
       <main>
-        <Outlet />
+        <Suspense fallback={<div className="min-h-[40vh] flex items-center justify-center"><div className="rf-loader rf-loader--md" /></div>}>
+          <Outlet />
+        </Suspense>
       </main>
 
       <Modal variant="light" isOpen={showAuth} onClose={() => setShowAuth(false)} title={authMode === 'login' ? 'Iniciar Sesión' : 'Crear Cuenta'}>

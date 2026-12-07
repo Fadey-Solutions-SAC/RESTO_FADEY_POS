@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import { Routes, Route, Navigate, useParams, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './context/AuthContext';
@@ -8,45 +8,7 @@ import { startAppUpdateWatcher } from './utils/appUpdateWatcher';
 
 import Layout from './components/Layout';
 import Login from './pages/Login';
-import LoginComprobanteUnlock from './pages/LoginComprobanteUnlock';
 import RestoFadeyEntrySplash from './components/RestoFadeyEntrySplash';
-import Escritorio from './pages/admin/Escritorio';
-import MiPerfil from './pages/admin/MiPerfil';
-import Ventas from './pages/admin/Ventas';
-import POSPanel from './pages/pos/POSPanel';
-import Tables from './pages/admin/Tables';
-import Reservas from './pages/admin/Reservas';
-import AutoPedidoAdmin from './pages/admin/AutoPedidoAdmin';
-import SelfOrder from './pages/public/SelfOrder';
-import SelfOrderCliente from './pages/public/SelfOrderCliente';
-import Creditos from './pages/admin/Creditos';
-import Clientes from './pages/admin/Clientes';
-import GitCardsAdmin from './pages/admin/GitCardsAdmin';
-import GitCardPublic from './pages/public/GitCardPublic';
-import Productos from './pages/admin/Productos';
-import Promociones from './pages/admin/Promociones';
-import Almacen from './pages/admin/Almacen';
-import Delivery from './pages/admin/Delivery';
-import Hoteleria from './pages/admin/Hoteleria';
-import Reports from './pages/admin/Reports';
-import Indicadores from './pages/admin/Indicadores';
-import Fidelizacion from './pages/admin/Fidelizacion';
-import EncuestaPublica from './pages/public/EncuestaPublica';
-import HotelPublicBooking from './pages/public/HotelPublicBooking';
-import FirmarContratoMovil from './pages/public/FirmarContratoMovil';
-import MiRestaurant from './pages/admin/MiRestaurant';
-import Academia from './pages/admin/Academia';
-import Settings from './pages/admin/Settings';
-import HrModule from './pages/admin/HrModule';
-import HrAttendanceKiosk from './pages/admin/HrAttendanceKiosk';
-import KitchenPanel from './pages/kitchen/KitchenPanel';
-import DeliveryPanel from './pages/delivery/DeliveryPanel';
-import CustomerLayout from './pages/customer/CustomerLayout';
-import Menu from './pages/customer/Menu';
-import Cart from './pages/customer/Cart';
-import CustomerOrders from './pages/customer/CustomerOrders';
-import OrderTracking from './pages/customer/OrderTracking';
-import MasterAdmin from './pages/master/MasterAdmin';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
 import BackgroundKitchenAutoPrinter from './components/BackgroundKitchenAutoPrinter';
 import PrintingAssistantAutoDiscover from './components/PrintingAssistantAutoDiscover';
@@ -56,6 +18,67 @@ import { useDeliverySettings } from './hooks/useDeliveryEnabled';
 import { useHotelSettings } from './hooks/useHotelEnabled';
 import { api } from './utils/api';
 import { startOfflinePosListeners } from './utils/offlinePos';
+import { lazyWithRetry } from './utils/lazyWithRetry';
+
+/* Pantallas con carga diferida: cada una baja su propio chunk al abrirla. */
+const LoginComprobanteUnlock = lazyWithRetry(() => import('./pages/LoginComprobanteUnlock'));
+const Escritorio = lazyWithRetry(() => import('./pages/admin/Escritorio'));
+const MiPerfil = lazyWithRetry(() => import('./pages/admin/MiPerfil'));
+const Ventas = lazyWithRetry(() => import('./pages/admin/Ventas'));
+const POSPanel = lazyWithRetry(() => import('./pages/pos/POSPanel'));
+const Tables = lazyWithRetry(() => import('./pages/admin/Tables'));
+const Reservas = lazyWithRetry(() => import('./pages/admin/Reservas'));
+const AutoPedidoAdmin = lazyWithRetry(() => import('./pages/admin/AutoPedidoAdmin'));
+const SelfOrder = lazyWithRetry(() => import('./pages/public/SelfOrder'));
+const SelfOrderCliente = lazyWithRetry(() => import('./pages/public/SelfOrderCliente'));
+const Creditos = lazyWithRetry(() => import('./pages/admin/Creditos'));
+const Clientes = lazyWithRetry(() => import('./pages/admin/Clientes'));
+const GitCardsAdmin = lazyWithRetry(() => import('./pages/admin/GitCardsAdmin'));
+const GitCardPublic = lazyWithRetry(() => import('./pages/public/GitCardPublic'));
+const Productos = lazyWithRetry(() => import('./pages/admin/Productos'));
+const Promociones = lazyWithRetry(() => import('./pages/admin/Promociones'));
+const Almacen = lazyWithRetry(() => import('./pages/admin/Almacen'));
+const Delivery = lazyWithRetry(() => import('./pages/admin/Delivery'));
+const Hoteleria = lazyWithRetry(() => import('./pages/admin/Hoteleria'));
+const Reports = lazyWithRetry(() => import('./pages/admin/Reports'));
+const Indicadores = lazyWithRetry(() => import('./pages/admin/Indicadores'));
+const Fidelizacion = lazyWithRetry(() => import('./pages/admin/Fidelizacion'));
+const EncuestaPublica = lazyWithRetry(() => import('./pages/public/EncuestaPublica'));
+const HotelPublicBooking = lazyWithRetry(() => import('./pages/public/HotelPublicBooking'));
+const FirmarContratoMovil = lazyWithRetry(() => import('./pages/public/FirmarContratoMovil'));
+const MiRestaurant = lazyWithRetry(() => import('./pages/admin/MiRestaurant'));
+const Academia = lazyWithRetry(() => import('./pages/admin/Academia'));
+const Settings = lazyWithRetry(() => import('./pages/admin/Settings'));
+const HrModule = lazyWithRetry(() => import('./pages/admin/HrModule'));
+const HrAttendanceKiosk = lazyWithRetry(() => import('./pages/admin/HrAttendanceKiosk'));
+const KitchenPanel = lazyWithRetry(() => import('./pages/kitchen/KitchenPanel'));
+const DeliveryPanel = lazyWithRetry(() => import('./pages/delivery/DeliveryPanel'));
+const CustomerLayout = lazyWithRetry(() => import('./pages/customer/CustomerLayout'));
+const Menu = lazyWithRetry(() => import('./pages/customer/Menu'));
+const Cart = lazyWithRetry(() => import('./pages/customer/Cart'));
+const CustomerOrders = lazyWithRetry(() => import('./pages/customer/CustomerOrders'));
+const OrderTracking = lazyWithRetry(() => import('./pages/customer/OrderTracking'));
+const MasterAdmin = lazyWithRetry(() => import('./pages/master/MasterAdmin'));
+
+function RouteLoader() {
+  return (
+    <div className="min-h-[40vh] flex items-center justify-center">
+      <div className="rf-loader rf-loader--md" />
+    </div>
+  );
+}
+
+/** Pantallas del personal que deben seguir abriendo sin conexión: se bajan en segundo plano tras iniciar sesión. */
+const STAFF_PRELOAD = [Escritorio, POSPanel, Tables, KitchenPanel, Ventas, MiPerfil];
+
+function preloadStaffScreens() {
+  const run = () => STAFF_PRELOAD.forEach((c) => c.preload());
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    window.requestIdleCallback(run, { timeout: 4000 });
+  } else {
+    setTimeout(run, 1500);
+  }
+}
 
 function HotelModuleGate({ children }) {
   const { enabled, loaded } = useHotelSettings();
@@ -218,6 +241,7 @@ export default function App() {
 function AppRoutes({ user }) {
   useEffect(() => {
     if (!user || user.type !== 'staff') return undefined;
+    preloadStaffScreens();
     return startOfflinePosListeners(() => {
       api.flushOfflineQueue().catch(() => {});
     });
@@ -225,6 +249,7 @@ function AppRoutes({ user }) {
 
   return (
     <>
+      <Suspense fallback={<RouteLoader />}>
       <Routes>
       <Route path="/auto-pedido" element={<SelfOrder />} />
       <Route path="/git-cards/:token" element={<GitCardPublic />} />
@@ -289,6 +314,7 @@ function AppRoutes({ user }) {
       <Route path="/login" element={<Navigate to="/" replace />} />
       <Route path="*" element={<Navigate to="/" />} />
       </Routes>
+      </Suspense>
       {user && user.type === 'staff' ? (
         <>
           <PrintingAssistantAutoDiscover />

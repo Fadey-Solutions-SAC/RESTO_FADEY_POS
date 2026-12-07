@@ -1,4 +1,5 @@
 const { v4: uuidv4 } = require('uuid');
+const { schemaOnce } = require('../../utils/schemaOnce');
 const crypto = require('crypto');
 const { queryOne, queryAll, runSql, logAudit } = require('../../database');
 const { emitStaffDataUpdate } = require('../../socketBroadcast');
@@ -93,7 +94,8 @@ function applyTextSignatures(scope, texto, contrato) {
   return applySignaturesIntoContractText(texto, contrato);
 }
 
-function ensureSignatureTables() {
+/* Una vez por instancia de base: ver utils/schemaOnce.js. */
+const ensureSignatureTables = schemaOnce('contract_signature', function ensureSignatureTablesNow() {
   runSql(`
     CREATE TABLE IF NOT EXISTS contract_signature_request (
       id TEXT PRIMARY KEY,
@@ -132,7 +134,7 @@ function ensureSignatureTables() {
   `);
   runSql('CREATE INDEX IF NOT EXISTS idx_csr_token ON contract_signature_request(temporary_token)');
   runSql('CREATE INDEX IF NOT EXISTS idx_cs_party ON contract_signature(party, contract_version)');
-}
+});
 
 function publicApiOrigin() {
   const raw = String(

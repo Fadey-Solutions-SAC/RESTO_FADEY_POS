@@ -1,11 +1,13 @@
 const { queryAll } = require('../database');
 
+const { schemaOnce } = require('./schemaOnce');
 function tableExists(name) {
   const row = queryAll(`SELECT name FROM sqlite_master WHERE type='table' AND name = ?`, [name]);
   return Array.isArray(row) && row.length > 0;
 }
 
-function ensureHrSchema() {
+/* Una vez por instancia de base: ver utils/schemaOnce.js. */
+const ensureHrSchema = schemaOnce('hr', function ensureHrSchemaNow() {
   const { runSql } = require('../database');
   try {
     const { ensureUsersSchemaColumns } = require('../database');
@@ -157,6 +159,6 @@ function ensureHrSchema() {
   }
 
   return { ok: true, tables: tableExists('hr_employees') };
-}
+});
 
 module.exports = { ensureHrSchema };

@@ -1,4 +1,5 @@
 const express = require('express');
+const { schemaOnce } = require('../utils/schemaOnce');
 const { v4: uuidv4 } = require('uuid');
 const { queryAll, queryOne, runSql } = require('../database');
 const { authenticateToken, requireRole } = require('../middleware/auth');
@@ -18,7 +19,8 @@ const { attachKardexInsumos, buildKardexPersistFromRequest } = require('../utils
 const { productWarehouseIdForCaja } = require('../cajaWarehouseLink');
 const router = express.Router();
 
-function ensureWarehouseInfrastructure() {
+/* Una vez por instancia de base: ver utils/schemaOnce.js. */
+const ensureWarehouseInfrastructure = schemaOnce('products_warehouse', function ensureWarehouseInfrastructureNow() {
   runSql(`
     CREATE TABLE IF NOT EXISTS warehouse_locations (
       id TEXT PRIMARY KEY,
@@ -38,7 +40,7 @@ function ensureWarehouseInfrastructure() {
       UNIQUE(product_id, warehouse_id)
     )
   `);
-}
+});
 
 function ensureDefaultWarehouses() {
   ensureWarehouseInfrastructure();

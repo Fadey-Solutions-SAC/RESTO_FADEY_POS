@@ -1,6 +1,6 @@
 # Contexto del proyecto
 
-Versión de producto: **1.2.5.17** (`package.json` y `client/package.json`). En pantalla: `v 1.2.5.17`.
+Versión de producto: **1.2.5.18** (`package.json` y `client/package.json`). En pantalla: `v 1.2.5.18`.
 
 Este archivo describe el sistema tal como está en el código. No reemplaza `AGENTS.md` (cómo trabajar) ni `CHANGELOG.md` (qué cambió).
 
@@ -15,7 +15,7 @@ El asistente Android **no vive en este repo**. El cliente lo descarga desde `Fad
 | Capa | Tecnología |
 |---|---|
 | API | Node.js `>=22.5.0`, Express, Socket.IO |
-| Datos | SQLite. Archivo `restaurant.db` o `DB_PATH`. Motor en `server/database.js` y `server/sqliteEngine.js` (`sql.js` en dependencias; en nube se usa motor nativo con WAL cuando está disponible) |
+| Datos | SQLite. Archivo `restaurant.db` o `DB_PATH`. Motor en `server/database.js` y `server/sqliteEngine.js` (motor nativo `node:sqlite` con WAL en la nube y en el escritorio, porque la API de Electron corre como proceso hijo con `ELECTRON_RUN_AS_NODE`; `sql.js` queda solo como respaldo si el nativo no carga) |
 | Cliente | React 18, Vite 5, Tailwind 3, React Router 6, socket.io-client, i18next |
 | Escritorio | Electron 37, `electron/main.js`, electron-builder. `appId` `com.restofadey.desktop`. Producto visible: Resto FADEY |
 | E-fact | Python en `server/efact` (bot local, puerto típico 8765) |
@@ -123,6 +123,9 @@ Tablas creadas en `server/database.js` (no es la lista de columnas): `restaurant
 - **Android**: cola ` /api/print-jobs` y facturas ` /api/billing/pending-local`. El horario equivalente está en el repo del APK, no aquí.
 
 ## Decisiones que el código ya tomó
+
+- Pantallas con carga diferida en `client/src/App.jsx` (`lazyWithRetry`). Las del personal de uso diario se precargan tras el login para funcionar sin conexión. Una pantalla nueva se agrega con `lazyWithRetry(() => import(...))`, no con import fijo.
+- Ajustes de esquema en rutas o servicios: envolver con `schemaOnce` (`server/utils/schemaOnce.js`) para que no corran en cada petición.
 
 - La versión de UI es de cuatro segmentos `A.B.C.D` (cada uno 0–9). El instalador Electron la convierte a semver de tres segmentos (`scripts/electron-builder-with-semver.mjs`): `1.2.0.1` → `1.2.1`.
 - La dirección del cliente en el comprobante no se rellena con la del restaurante.
