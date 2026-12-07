@@ -2,6 +2,11 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.28 — 2026-12-07
+
+- Agotado: la etiqueta «Agotado» ya no aparece en la cuenta de la mesa (Caja y Mesas) ni en la comanda de cocina/bar. Solo se ve donde se hace el pedido (menú de Caja, Mesas y Auto pedido). El botón «Marcar agotado» / «Quitar agotado» sigue en el despliegue de altas.
+- Verificado en el navegador con una base de prueba. Commit local, sin push.
+
 ## 1.2.5.27 — 2026-12-07
 
 - Regla nueva `.cursor/rules/no-subir-sin-aprobacion.mdc`: no hacer `git push` ni publicar instalador o APK sin aprobación explícita en el chat; solo commit local. El usuario actualiza a sus clientes los martes en la noche. Se ajustaron `git-comandos-copia.mdc`, `version-sistema.mdc` y `AGENTS.md`.

@@ -97,17 +97,6 @@ function formatElapsed(ms) {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-/** Etiqueta «Agotado» junto al nombre del producto (comanda y cuenta). */
-export function SoldOutBadge({ productId }) {
-  const { isSoldOut } = useSoldOutProducts();
-  if (!productId || !isSoldOut(productId)) return null;
-  return (
-    <span className="ml-1.5 inline-block rounded bg-red-600 px-1.5 py-0.5 align-middle text-[9px] font-bold uppercase text-white">
-      Agotado
-    </span>
-  );
-}
-
 /** Botón «Marcar agotado» / «Quitar agotado» del producto de la fila. */
 function SoldOutToggle({ productId, productName }) {
   const { isSoldOut } = useSoldOutProducts();

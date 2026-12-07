@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { groupTableOrderItemsForBill, getStaffOrderStatusUi } from '../utils/mesaOrderLines';
-import ItemAdditionsTimers, { additionsByBillKey, productionAreaMap, SoldOutBadge } from './ItemAdditionsTimers';
+import ItemAdditionsTimers, { additionsByBillKey, productionAreaMap } from './ItemAdditionsTimers';
 
 const defaultLabels = {
   add: 'Agregar pedido',
@@ -102,7 +102,7 @@ export default function StaffMesaPedidoTabs({
                       className="flex cursor-pointer items-center gap-1 py-1.5 text-sm text-[var(--ui-body-text)] hover:bg-[var(--ui-sidebar-hover)]"
                     >
                       <span className="flex-1 min-w-0 flex items-center gap-1.5">
-                        <span className="min-w-0 break-words leading-snug">{row.name}<SoldOutBadge productId={additionsByKey.get(row.key)?.[0]?.productId} /></span>
+                        <span className="min-w-0 break-words leading-snug">{row.name}</span>
                       </span>
                       <span className="w-[5.5rem] shrink-0 flex justify-center px-0.5">
                         <span

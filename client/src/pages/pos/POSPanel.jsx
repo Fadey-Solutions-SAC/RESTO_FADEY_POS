@@ -425,7 +425,7 @@ import {
 } from '../../utils/mesaMapTableVisual';
 import { readGetCache, invalidateGetCache, REGISTER_STATE_CACHE_PATHS } from '../../utils/offlinePos';
 import GitClientesCajaModal from '../../components/GitClientesCajaModal';
-import ItemAdditionsTimers, { additionsByBillKey, productionAreaMap, SoldOutBadge } from '../../components/ItemAdditionsTimers';
+import ItemAdditionsTimers, { additionsByBillKey, productionAreaMap } from '../../components/ItemAdditionsTimers';
 import {
   MdPointOfSale, MdTableRestaurant, MdReceipt,
   MdCheckCircle, MdAttachMoney, MdPeople, MdClose, MdAdd,
@@ -5320,7 +5320,6 @@ export default function POSPanel() {
                             </span>
                             <span className="min-w-0 font-medium text-[var(--ui-body-text)] break-words">
                               {row.name}
-                              <SoldOutBadge productId={lineAdditions.get(row.key)?.[0]?.productId} />
                             </span>
                             <span className="shrink-0 tabular-nums font-medium text-[var(--ui-accent-muted)]">
                               {formatCurrency(row.subtotal)}
@@ -6115,7 +6114,6 @@ export default function POSPanel() {
                       </span>
                       <span className="min-w-0 font-medium text-[var(--ui-body-text)] break-words">
                         {row.name}
-                        <SoldOutBadge productId={lineAdditions.get(row.key)?.[0]?.productId} />
                       </span>
                       <span className="shrink-0 tabular-nums font-medium text-[var(--ui-accent-muted)]">
                         {formatCurrency(row.subtotal)}
