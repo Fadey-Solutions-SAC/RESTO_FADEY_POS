@@ -12,6 +12,7 @@ import { orderingProductUnitPrice } from '../utils/productStockDisplay';
 import { resolveMediaUrl } from '../utils/api';
 import { getProductPromotion, useActivePromotions, useCartPromotionPricing } from '../utils/promotions';
 import StaffOrderProductCatalog from './StaffOrderProductCatalog';
+import useSoldOutReactivateMenu from './SoldOutReactivateMenu';
 import PromotionBadge from './promotions/PromotionBadge';
 import PromotionPrice from './promotions/PromotionPrice';
 import PromotionSummary from './promotions/PromotionSummary';
@@ -560,6 +561,7 @@ export default function StaffDineInOrderUI({
 
   const fmtMoney = formatCurrency || ((amount) => `S/ ${Number(amount || 0).toFixed(2)}`);
   const { promotions: activePromotions, clock: promotionClock } = useActivePromotions();
+  const { onSoldOutContextMenu, menuElement: soldOutMenuElement } = useSoldOutReactivateMenu();
   const stackedCartPricing = useCartPromotionPricing(stackedSelfOrder ? cart : []);
 
   const productGrid = (
@@ -594,6 +596,7 @@ export default function StaffDineInOrderUI({
               return (
                 <article
                   key={p.id}
+                  onContextMenu={(e) => onSoldOutContextMenu(e, p)}
                   className="flex flex-col overflow-hidden rounded-2xl bg-white p-2 text-left shadow-[0_8px_24px_rgba(15,23,42,0.06)]"
                 >
                   <div className="relative aspect-square w-full shrink-0 overflow-hidden rounded-xl bg-[#f4f4f5]">
@@ -617,7 +620,7 @@ export default function StaffDineInOrderUI({
                     <p className="text-sm font-semibold tabular-nums text-[#111827]">{unitPrice}</p>
                     <button
                       type="button"
-                      disabled={soldOut}
+                      aria-disabled={soldOut || undefined}
                       onClick={() => { if (!soldOut) onProductPick(p); }}
                       className={`mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-[11px] font-bold uppercase tracking-wide text-white ${
                         soldOut ? 'cursor-not-allowed bg-[#9ca3af]' : 'bg-[#f97316] active:bg-[#ea580c]'
@@ -633,6 +636,7 @@ export default function StaffDineInOrderUI({
           )}
         </div>
       )}
+      {soldOutMenuElement}
     </>
   );
 

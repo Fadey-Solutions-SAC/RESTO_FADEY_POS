@@ -6,6 +6,7 @@ import {
 import { getProductPromotion, useActivePromotions } from '../utils/promotions';
 import PromotionBadge from './promotions/PromotionBadge';
 import PromotionPrice from './promotions/PromotionPrice';
+import useSoldOutReactivateMenu from './SoldOutReactivateMenu';
 
 /** Misma rejilla en cabecera y filas (móvil / tablet / escritorio). */
 const ROW_LAYOUT = {
@@ -59,6 +60,7 @@ export default function StaffOrderProductCatalog({
 }) {
   const fmtMoney = formatCurrency || ((amount) => `S/ ${Number(amount || 0).toFixed(2)}`);
   const { promotions, clock } = useActivePromotions();
+  const { onSoldOutContextMenu, menuElement } = useSoldOutReactivateMenu();
 
   if (!products.length) return null;
 
@@ -88,8 +90,9 @@ export default function StaffOrderProductCatalog({
             <li key={product.id} className="min-w-0 max-w-full">
               <button
                 type="button"
-                disabled={soldOut}
+                aria-disabled={soldOut || undefined}
                 onClick={() => { if (!soldOut) onProductPick(product); }}
+                onContextMenu={(e) => onSoldOutContextMenu(e, product)}
                 className={`rf-order-catalog-row relative w-full max-w-full overflow-hidden rounded-md border bg-white py-2 pr-3 sm:py-2.5 text-left shadow-sm transition-shadow hover:shadow-md ${
                   promo ? 'border-orange-200 pl-9' : 'border-[color:var(--ui-border)] pl-3'
                 }`}
@@ -138,6 +141,7 @@ export default function StaffOrderProductCatalog({
           );
         })}
       </ul>
+      {menuElement}
     </div>
   );
 }

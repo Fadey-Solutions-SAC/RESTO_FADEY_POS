@@ -2,6 +2,11 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.29 — 2026-12-07
+
+- Agotado: en el menú donde se hace el pedido (Caja, Mesas y Auto pedido con sesión de personal), caja y admin hacen clic derecho sobre un producto agotado y eligen «Volver a activar». Se avisa al resto del personal igual que al quitarlo desde las altas. Para otros roles el clic derecho no hace nada (`client/src/components/SoldOutReactivateMenu.jsx`).
+- Verificado en el navegador como admin: clic normal no agrega el producto, clic derecho muestra el menú y lo reactiva. El caso de un mozo (sin menú) no se probó en pantalla. Commit local, sin push.
+
 ## 1.2.5.28 — 2026-12-07
 
 - Agotado: la etiqueta «Agotado» ya no aparece en la cuenta de la mesa (Caja y Mesas) ni en la comanda de cocina/bar. Solo se ve donde se hace el pedido (menú de Caja, Mesas y Auto pedido). El botón «Marcar agotado» / «Quitar agotado» sigue en el despliegue de altas.
