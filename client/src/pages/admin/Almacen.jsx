@@ -56,6 +56,11 @@ function receptionNumberFromQty(qty) {
   return n > 0 ? String(n) : '';
 }
 
+/** Redondeo a 4 decimales para pasar cantidades y costos entre presentación y unidad base. */
+function roundPresentationNumber(n) {
+  return Math.round(Number(n || 0) * 10000) / 10000;
+}
+
 /** Cuánto falta por llegar de una línea del pedido (pedido − ya recibido, sin bajar de 0). */
 function receptionItemMissing(item) {
   const left = Number(item?.suggested_qty || 0) - Number(item?.received_qty || 0);
@@ -435,6 +440,9 @@ export default function Almacen() {
   const [receptionDeliveryKey, setReceptionDeliveryKey] = useState('');
   const [receptionClosing, setReceptionClosing] = useState(false);
   const [receptionForm, setReceptionForm] = useState({});
+  /** Presentaciones de compra por producto del pedido: { [id]: { presentations, default_presentation_id } }. */
+  const [receptionPresentations, setReceptionPresentations] = useState({});
+  const [presentationDraft, setPresentationDraft] = useState(null);
   const [receptionExtraLines, setReceptionExtraLines] = useState([]);
   const [showReceptionAddModal, setShowReceptionAddModal] = useState(false);
   const [receptionAddDraft, setReceptionAddDraft] = useState({
@@ -644,13 +652,31 @@ export default function Almacen() {
     const supplier = supplierList.find((x) => x.id === supplierId);
     setReceptionSupplierId(supplier ? supplierId : '');
     setReceptionPayMode(supplier?.payment_term === 'CREDITO' ? 'credit' : 'full');
+    const itemIds = [...new Set((requirement?.items || []).map((item) => item.product_id).filter(Boolean))];
+    let presMap = {};
+    if (itemIds.length) {
+      try {
+        const res = await api.get(`/inventory/presentations?item_ids=${encodeURIComponent(itemIds.join(','))}`);
+        presMap = res?.items || {};
+      } catch {
+        presMap = {};
+      }
+    }
+    setReceptionPresentations(presMap);
     const nextForm = {};
     (requirement?.items || []).forEach(item => {
       const isInsumo = item.item_type === 'insumo';
+      // Cada producto vuelve a la presentación de su última compra (caja, saco…), si sigue activa.
+      const presId = presMap[item.product_id]?.default_presentation_id || '';
+      const pres = (presMap[item.product_id]?.presentations || []).find((p) => p.id === presId);
+      const factor = Number(pres?.factor) > 0 ? Number(pres.factor) : 1;
+      const missing = receptionItemMissing(item);
+      const baseCost = Number(item.unit_cost) > 0 ? Number(item.unit_cost) : Number(item.last_cost || 0);
       nextForm[item.product_id] = {
-        quantity: receptionNumberFromQty(receptionItemMissing(item)),
+        presentation_id: pres ? pres.id : '',
+        quantity: receptionNumberFromQty(factor === 1 ? missing : Math.ceil(missing / factor - 1e-9)),
         // El costo parte del último costo conocido; se corrige si cambió.
-        unit_cost: receptionNumberFromQty(Number(item.unit_cost) > 0 ? item.unit_cost : item.last_cost),
+        unit_cost: receptionNumberFromQty(roundPresentationNumber(baseCost * factor)),
         sale_price: isInsumo ? '' : receptionNumberFromQty(item.price),
         warehouse_id: item.warehouse_id || '',
       };
@@ -1235,6 +1261,65 @@ export default function Almacen() {
     }
   };
 
+  /** Presentación elegida en la fila del pedido (null = unidad del inventario). */
+  const receptionPresentationOf = (productId) => {
+    const id = receptionForm[productId]?.presentation_id || '';
+    if (!id) return null;
+    return (receptionPresentations[productId]?.presentations || []).find((p) => p.id === id) || null;
+  };
+  const receptionFactor = (productId) => {
+    const f = Number(receptionPresentationOf(productId)?.factor);
+    return f > 0 ? f : 1;
+  };
+  /** Cantidad y costo en la unidad del inventario (lo que entra al stock y al kardex). */
+  // A 3 decimales, como el stock: 0,8333 paquetes ×6 cuentan como 5 und y no como 4,9998.
+  const receptionBaseQty = (productId) => Math.round(Number(receptionForm[productId]?.quantity || 0) * receptionFactor(productId) * 1000) / 1000;
+  const receptionBaseCost = (productId) => Number(receptionForm[productId]?.unit_cost || 0) / receptionFactor(productId);
+
+  /** Cambia la presentación de una fila convirtiendo cantidad y costo a través de la unidad base. */
+  const changeReceptionPresentation = (productId, nextId, presentationsOverride) => {
+    const list = presentationsOverride || receptionPresentations[productId]?.presentations || [];
+    const next = nextId ? list.find((p) => p.id === nextId) : null;
+    const fromFactor = receptionFactor(productId);
+    const toFactor = Number(next?.factor) > 0 ? Number(next.factor) : 1;
+    setReceptionForm((prev) => {
+      const row = prev[productId] || {};
+      const baseQty = Number(row.quantity || 0) * fromFactor;
+      const baseCost = Number(row.unit_cost || 0) / fromFactor;
+      return {
+        ...prev,
+        [productId]: {
+          ...row,
+          presentation_id: next ? next.id : '',
+          quantity: receptionNumberFromQty(roundPresentationNumber(baseQty / toFactor)),
+          unit_cost: receptionNumberFromQty(roundPresentationNumber(baseCost * toFactor)),
+        },
+      };
+    });
+  };
+
+  const savePresentationDraft = async () => {
+    const draft = presentationDraft;
+    if (!draft || draft.saving) return;
+    const name = String(draft.name || '').trim();
+    const factor = Number(String(draft.factor || '').replace(',', '.'));
+    if (!name) { toast.error('Escribe el nombre de la presentación'); return; }
+    if (!(factor > 0)) { toast.error('Indica cuánto contiene'); return; }
+    setPresentationDraft({ ...draft, saving: true });
+    try {
+      const created = await api.post('/inventory/presentations', { item_id: draft.productId, name, factor });
+      const res = await api.get(`/inventory/presentations?item_ids=${encodeURIComponent(draft.productId)}`);
+      const entry = res?.items?.[draft.productId] || { presentations: [created], default_presentation_id: '' };
+      setReceptionPresentations((prev) => ({ ...prev, [draft.productId]: entry }));
+      changeReceptionPresentation(draft.productId, created.id, entry.presentations);
+      setPresentationDraft(null);
+      toast.success(`Presentación «${created.name}» guardada`);
+    } catch (err) {
+      toast.error(err?.message || 'No se pudo guardar la presentación');
+      setPresentationDraft((prev) => (prev ? { ...prev, saving: false } : prev));
+    }
+  };
+
   const updateReceptionField = (productId, field, value) => {
     setReceptionForm(prev => ({
       ...prev,
@@ -1280,12 +1365,18 @@ export default function Almacen() {
       .filter((item) => isReceptionRowSelected(receptionReqKey(item.product_id)))
       .map(item => {
         const draft = receptionForm[item.product_id] || {};
+        const pres = receptionPresentationOf(item.product_id);
         return {
           product_id: item.product_id,
           warehouse_id: draft.warehouse_id || item.warehouse_id || '',
-          quantity: Number(draft.quantity || 0),
-          unit_cost: Number(draft.unit_cost || 0),
+          quantity: roundPresentationNumber(receptionBaseQty(item.product_id)),
+          unit_cost: receptionBaseCost(item.product_id),
           sale_price: draft.sale_price !== '' && draft.sale_price != null ? Number(draft.sale_price) : undefined,
+          ...(pres ? {
+            presentation_id: pres.id,
+            presentation_qty: Number(draft.quantity || 0),
+            presentation_cost: Number(draft.unit_cost || 0),
+          } : {}),
         };
       })
       .filter(item => item.quantity > 0);
@@ -1458,7 +1549,7 @@ export default function Almacen() {
    */
   const costRiseFor = (item) => {
     const before = Number(item?.prev_cost || 0);
-    const now = Number(receptionForm[item.product_id]?.unit_cost || 0);
+    const now = receptionBaseCost(item.product_id);
     if (!(before > 0) || !(now > 0)) return null;
     const pct = Math.round(((now - before) / before) * 1000) / 10;
     if (pct < 5) return null;
@@ -1469,7 +1560,8 @@ export default function Almacen() {
       const typed = Number(receptionForm[item.product_id]?.sale_price || 0);
       if (target > typed + 0.001) suggestedPrice = target;
     }
-    return { pct, before, suggestedPrice };
+    // «Antes» se muestra en la misma presentación en que se está comprando.
+    return { pct, before: before * receptionFactor(item.product_id), suggestedPrice };
   };
 
   /** Productos del pedido que seguirán faltando después de esta entrega. */
@@ -1477,7 +1569,7 @@ export default function Almacen() {
     const missing = receptionItemMissing(item);
     if (missing <= 0) return false;
     const today = isReceptionRowSelected(receptionReqKey(item.product_id))
-      ? Number(receptionForm[item.product_id]?.quantity || 0)
+      ? receptionBaseQty(item.product_id)
       : 0;
     return missing - today > 0.0001;
   }).length;
@@ -1755,6 +1847,7 @@ export default function Almacen() {
                         <th className="text-left">Almacén</th>
                         <th className="text-right">Pedido</th>
                         <th className="text-right">Ya llegó</th>
+                        <th className="text-left min-w-[8rem]">Compra en</th>
                         <th className="text-left min-w-[6rem]">Llega hoy</th>
                         <th className="text-right">Falta</th>
                         <th className="text-left min-w-[6.5rem]">Costo unit.</th>
@@ -1768,7 +1861,10 @@ export default function Almacen() {
                         const missing = receptionItemMissing(item);
                         const done = missing <= 0;
                         const selected = isReceptionRowSelected(receptionReqKey(item.product_id));
-                        const today = selected ? Number(receptionForm[item.product_id]?.quantity || 0) : 0;
+                        const today = selected ? receptionBaseQty(item.product_id) : 0;
+                        const rowPres = receptionPresentationOf(item.product_id);
+                        const rowPresList = receptionPresentations[item.product_id]?.presentations || [];
+                        const rowUnit = item.unit || 'und';
                         const leftAfter = Math.max(0, Math.round((missing - today) * 1000) / 1000);
                         if (done) {
                           return (
@@ -1782,7 +1878,7 @@ export default function Almacen() {
                               <td className="p-2.5 text-[var(--ui-muted)]">{item.warehouse_name || '-'}</td>
                               <td className="p-2.5 text-right tabular-nums">{formatInsumoQty(item.suggested_qty)}</td>
                               <td className="p-2.5 text-right tabular-nums">{formatInsumoQty(item.received_qty)}</td>
-                              <td className="p-2.5" colSpan={5}>
+                              <td className="p-2.5" colSpan={6}>
                                 <span className="rf-wh-chip rf-wh-chip--insumo">Completo</span>
                               </td>
                             </tr>
@@ -1803,11 +1899,31 @@ export default function Almacen() {
                           </td>
                           <td className="p-2.5 whitespace-nowrap tabular-nums">
                             {item.live_stock ?? item.current_stock}{item.unit ? ` ${item.unit}` : ''}
-                            <WarehouseStockBar current={item.live_stock ?? item.current_stock} incoming={receptionForm[item.product_id]?.quantity} />
+                            <WarehouseStockBar current={item.live_stock ?? item.current_stock} incoming={receptionBaseQty(item.product_id)} />
                           </td>
                           <td className="p-2.5 text-[var(--ui-muted)]">{item.warehouse_name || '-'}</td>
                           <td className="p-2.5 text-right tabular-nums">{formatInsumoQty(item.suggested_qty)}</td>
                           <td className="p-2.5 text-right tabular-nums">{formatInsumoQty(item.received_qty || 0)}</td>
+                          <td className="p-2.5">
+                            <select
+                              aria-label={`Presentación en que se compra ${item.product_name}`}
+                              value={rowPres ? rowPres.id : ''}
+                              onChange={(e) => {
+                                if (e.target.value === '__new__') {
+                                  setPresentationDraft({ productId: item.product_id, productName: item.product_name, unit: rowUnit, name: '', factor: '' });
+                                  return;
+                                }
+                                changeReceptionPresentation(item.product_id, e.target.value);
+                              }}
+                              className="input-field py-1.5"
+                            >
+                              <option value="">{rowUnit}</option>
+                              {rowPresList.map((p) => (
+                                <option key={p.id} value={p.id}>{p.name} ×{formatInsumoQty(p.factor)} {rowUnit}</option>
+                              ))}
+                              <option value="__new__">+ Nueva presentación</option>
+                            </select>
+                          </td>
                           <td className="p-2.5">
                             <input
                               type="number"
@@ -1819,6 +1935,12 @@ export default function Almacen() {
                               onChange={e => updateReceptionField(item.product_id, 'quantity', e.target.value)}
                               className="input-field py-1.5"
                             />
+                            {rowPres && Number(receptionForm[item.product_id]?.quantity || 0) > 0 ? (
+                              <span className="block mt-1 text-[11px] leading-tight text-[var(--ui-muted)] whitespace-nowrap" title="Entra al inventario">
+                                = {formatInsumoQty(roundPresentationNumber(today || receptionBaseQty(item.product_id)))} {rowUnit}
+                                {receptionBaseCost(item.product_id) > 0 ? ` · ${formatCurrency(receptionBaseCost(item.product_id))} c/${rowUnit}` : ''}
+                              </span>
+                            ) : null}
                           </td>
                           <td className={`p-2.5 text-right tabular-nums font-semibold ${leftAfter > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
                             {formatInsumoQty(leftAfter)}
@@ -1913,6 +2035,7 @@ export default function Almacen() {
                           </td>
                           <td className="p-2.5 text-right text-[var(--ui-muted)]">—</td>
                           <td className="p-2.5 text-right text-[var(--ui-muted)]">—</td>
+                          <td className="p-2.5 text-xs text-[var(--ui-muted)]" title="Las presentaciones se usan en los productos del pedido">Unidad</td>
                           <td className="p-2.5">
                             <input
                               type="number"
@@ -2313,6 +2436,67 @@ export default function Almacen() {
           warehouses={warehouses}
           handleCreateItem={handleCreateItem}
         />
+        <Modal
+          isOpen={!!presentationDraft}
+          onClose={() => { if (!presentationDraft?.saving) setPresentationDraft(null); }}
+          title="Nueva presentación de compra"
+          size="sm"
+        >
+          {presentationDraft ? (() => {
+            const factorNum = Number(String(presentationDraft.factor || '').replace(',', '.'));
+            const previewName = String(presentationDraft.name || '').trim() || 'Presentación';
+            return (
+              <form
+                className="space-y-4"
+                onSubmit={(e) => { e.preventDefault(); void savePresentationDraft(); }}
+              >
+                <p className="text-sm text-[var(--ui-muted)]">
+                  Cómo te vende el proveedor <strong>{presentationDraft.productName}</strong>.
+                  El stock y el kardex siguen en {presentationDraft.unit}.
+                </p>
+                <div>
+                  <label className="rf-wh-label">Nombre</label>
+                  <input
+                    autoFocus
+                    className="input-field"
+                    maxLength={60}
+                    placeholder="Caja, Saco, Malla, Paquete…"
+                    value={presentationDraft.name}
+                    onChange={(e) => setPresentationDraft((prev) => ({ ...prev, name: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="rf-wh-label">Contiene</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      className="input-field"
+                      placeholder="12"
+                      value={presentationDraft.factor}
+                      onChange={(e) => setPresentationDraft((prev) => ({ ...prev, factor: e.target.value }))}
+                    />
+                    <span className="text-sm font-semibold whitespace-nowrap">{presentationDraft.unit}</span>
+                  </div>
+                </div>
+                {factorNum > 0 ? (
+                  <p className="rf-wh-note rf-wh-note--green">
+                    1 {previewName} = {formatInsumoQty(factorNum)} {presentationDraft.unit} en el inventario
+                  </p>
+                ) : null}
+                <div className="flex gap-3">
+                  <button type="button" className="btn-secondary flex-1" disabled={presentationDraft.saving} onClick={() => setPresentationDraft(null)}>
+                    Cancelar
+                  </button>
+                  <button type="submit" className="btn-primary flex-1" disabled={presentationDraft.saving}>
+                    {presentationDraft.saving ? 'Guardando…' : 'Guardar presentación'}
+                  </button>
+                </div>
+              </form>
+            );
+          })() : null}
+        </Modal>
         <Modal
           isOpen={showReceptionAddModal}
           onClose={() => setShowReceptionAddModal(false)}

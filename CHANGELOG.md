@@ -2,6 +2,19 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.24 — 2026-12-07
+
+- Fase 4, punto 14: presentaciones en compras (diseño aprobado con mockup).
+  - Recepción: columna «Compra en» por producto del pedido (unidad del inventario o una presentación como «Caja ×12 und» o «Saco ×50 kg»). Cantidad y costo se escriben por presentación y debajo se ve lo que entra al inventario (p. ej. «= 36 und · S/ 2.10 c/und»).
+  - Cambiar de presentación convierte cantidad y costo. Cada producto vuelve a la presentación de su última compra.
+  - «+ Nueva presentación» abre un modal: nombre, «Contiene» N unidades y la vista previa «1 Caja = 12 und en el inventario».
+  - Stock, kardex, costo y deuda siguen en la unidad del inventario: el aviso de alza y «Compras y costos» comparan igual. El historial de costos muestra «3 × Caja».
+  - API: `GET/POST /api/inventory/presentations` y `DELETE /api/inventory/presentations/:id`; `presentation_id`, `presentation_qty` y `presentation_cost` en cada línea de `POST /receptions/receive`. Tabla nueva `purchase_presentations` y columnas `presentation_id`, `presentation_name`, `presentation_qty` en `inventory_expenses`.
+- Requerimiento no cambia: el pedido sigue en la unidad del inventario.
+- Pruebas: `tests/presentations.test.js`. `npm run test:unit` pasa 22 de 22.
+- Verificado en el navegador con una base de prueba: presentación recordada, conversión al cambiarla, modal, aviso de alza y stock final.
+- Pendiente: las filas «Adicional» de Recepción se compran solo en la unidad del inventario. Todavía no hay pantalla para editar o borrar presentaciones; la API ya permite borrarlas.
+
 ## 1.2.5.23 — 2026-12-07
 
 - Fase 4, punto 16: compras por proveedor y aviso de alza de costo (diseño aprobado con mockup).

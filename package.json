@@ -1,6 +1,6 @@
 {
   "name": "restaurant-platform",
-  "version": "1.2.5.23",
+  "version": "1.2.5.24",
   "description": "Plataforma completa para restaurante - Admin, Cocina, POS, Cliente, Delivery",
   "private": true,
   "workspaces": [
@@ -25,7 +25,7 @@
     "verify:roles": "node scripts/verify-roles.js",
     "preflight": "npm run lint && npm run test:unit && npm run smoke && npm run verify:roles && npm run build",
     "test": "npm run smoke",
-    "test:unit": "node --test tests/moneyFlows.test.js tests/partialReception.test.js tests/purchasesReport.test.js server/services/hrAttendanceCalc.test.js server/services/hrAttendance.rules.test.js",
+    "test:unit": "node --test tests/moneyFlows.test.js tests/partialReception.test.js tests/purchasesReport.test.js tests/presentations.test.js server/services/hrAttendanceCalc.test.js server/services/hrAttendance.rules.test.js",
     "lint": "node scripts/lint-check.js && eslint . --quiet",
     "lint:warnings": "eslint .",
     "reset-demo": "node scripts/reset-demo.js",

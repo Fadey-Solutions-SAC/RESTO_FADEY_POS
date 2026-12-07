@@ -304,7 +304,10 @@ export default function PurchasesCostsPanel() {
                           <td className="p-2.5">
                             {Math.abs(pct) >= 0.5 ? <span className={`rf-wh-chip ${costChangeChipClass(pct)}`}>{pctText(pct)}</span> : <span className="text-xs text-[var(--ui-muted)]">—</span>}
                           </td>
-                          <td className="p-2.5 text-right tabular-nums">{r.quantity}</td>
+                          <td className="p-2.5 text-right tabular-nums">
+                            {r.quantity}
+                            {r.presentation_name ? <span className="block text-xs text-[var(--ui-muted)]">{r.presentation_qty} × {r.presentation_name}</span> : null}
+                          </td>
                           <td className="p-2.5 text-[var(--ui-muted)]">
                             {r.supplier_name}{r.document_number ? ` · ${r.document_number}` : ''}
                           </td>

@@ -165,6 +165,26 @@ function createWarehouseSchema() {
     )
   `);
   const expenseCols = queryAll('PRAGMA table_info(inventory_expenses)');
+  // Presentación de compra (caja ×12, saco 50 kg): la cantidad y el costo se guardan en la unidad del inventario.
+  [
+    ['presentation_id', "TEXT DEFAULT ''"],
+    ['presentation_name', "TEXT DEFAULT ''"],
+    ['presentation_qty', 'REAL DEFAULT NULL'],
+  ].forEach(([name, type]) => {
+    if (!expenseCols.some((c) => c.name === name)) runSql(`ALTER TABLE inventory_expenses ADD COLUMN ${name} ${type}`);
+  });
+  runSql(`
+    CREATE TABLE IF NOT EXISTS purchase_presentations (
+      id TEXT PRIMARY KEY,
+      item_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      factor REAL NOT NULL,
+      is_active INTEGER DEFAULT 1,
+      created_by TEXT DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+  runSql('CREATE INDEX IF NOT EXISTS idx_purchase_presentations_item ON purchase_presentations(item_id)');
   if (!expenseCols.some((c) => c.name === 'purchase_date')) {
     runSql('ALTER TABLE inventory_expenses ADD COLUMN purchase_date TEXT DEFAULT NULL');
     runSql(
@@ -1141,6 +1161,97 @@ router.delete('/requirements/:id', authenticateToken, requireRole('admin'), (req
   }
 });
 
+/**
+ * Línea de recepción comprada en una presentación: `presentation_qty` y `presentation_cost` vienen por presentación;
+ * devuelve la cantidad y el costo en la unidad del inventario. Sin presentación válida devuelve null.
+ */
+function resolvePresentationLine(item) {
+  const id = String(item?.presentation_id || '').trim();
+  if (!id) return null;
+  const pres = queryOne('SELECT * FROM purchase_presentations WHERE id = ? AND item_id = ?', [id, String(item.product_id || '')]);
+  if (!pres) throw new Error('La presentación de compra no existe para ese producto');
+  const factor = Number(pres.factor);
+  const presentationQty = Number(String(item.presentation_qty ?? '').replace(',', '.'));
+  const presentationCost = Number(String(item.presentation_cost ?? '').replace(',', '.'));
+  if (!(factor > 0) || !(presentationQty > 0)) return null;
+  return {
+    id: pres.id,
+    name: pres.name,
+    presentationQty,
+    // A 3 decimales, igual que el stock (0,8333 × 6 = 5 und).
+    quantity: Math.round(presentationQty * factor * 1000) / 1000,
+    unitCost: presentationCost > 0 ? presentationCost / factor : 0,
+  };
+}
+
+/** Presentaciones de compra de varios productos o insumos, con la que se usó en la última compra. */
+router.get('/presentations', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const ids = String(req.query.item_ids || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 300);
+    const out = {};
+    ids.forEach((itemId) => {
+      const list = queryAll(
+        'SELECT id, name, factor FROM purchase_presentations WHERE item_id = ? AND is_active = 1 ORDER BY factor ASC, name COLLATE NOCASE',
+        [itemId]
+      );
+      const last = queryOne(
+        `SELECT COALESCE(presentation_id, '') AS presentation_id FROM inventory_expenses
+          WHERE product_id = ?
+          ORDER BY COALESCE(NULLIF(purchase_date, ''), substr(created_at, 1, 10)) DESC, created_at DESC LIMIT 1`,
+        [itemId]
+      );
+      const lastId = last?.presentation_id || '';
+      out[itemId] = {
+        presentations: list.map((p) => ({ ...p, factor: Number(p.factor) })),
+        default_presentation_id: list.some((p) => p.id === lastId) ? lastId : '',
+      };
+    });
+    res.json({ items: out });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudieron cargar las presentaciones' });
+  }
+});
+
+router.post('/presentations', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const itemId = String(req.body?.item_id || '').trim();
+    const name = String(req.body?.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    const factor = Number(String(req.body?.factor ?? '').replace(',', '.'));
+    if (!itemId) return res.status(400).json({ error: 'Producto no válido' });
+    const exists = queryOne('SELECT id FROM products WHERE id = ?', [itemId]) || queryOne('SELECT id FROM insumos WHERE id = ?', [itemId]);
+    if (!exists) return res.status(404).json({ error: 'El producto no existe' });
+    if (!name) return res.status(400).json({ error: 'Escribe el nombre de la presentación' });
+    if (!(factor > 0) || factor > 100000) return res.status(400).json({ error: 'Indica cuánto contiene (mayor a 0)' });
+    const dup = queryOne(
+      'SELECT id FROM purchase_presentations WHERE item_id = ? AND is_active = 1 AND LOWER(name) = LOWER(?)',
+      [itemId, name]
+    );
+    if (dup) return res.status(409).json({ error: 'Ese producto ya tiene una presentación con ese nombre' });
+    const id = uuidv4();
+    runSql(
+      'INSERT INTO purchase_presentations (id, item_id, name, factor, created_by) VALUES (?, ?, ?, ?, ?)',
+      [id, itemId, name, Math.round(factor * 10000) / 10000, String(req.user?.id || '')]
+    );
+    res.status(201).json(queryOne('SELECT id, item_id, name, factor FROM purchase_presentations WHERE id = ?', [id]));
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo guardar la presentación' });
+  }
+});
+
+router.delete('/presentations/:id', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const row = queryOne('SELECT id FROM purchase_presentations WHERE id = ?', [req.params.id]);
+    if (!row) return res.status(404).json({ error: 'La presentación no existe' });
+    runSql('UPDATE purchase_presentations SET is_active = 0 WHERE id = ?', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo quitar la presentación' });
+  }
+});
+
 router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req, res) => {
   try {
     ensureWarehouseTables();
@@ -1198,8 +1309,13 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
       || queryOne('SELECT * FROM warehouse_locations WHERE is_active = 1 ORDER BY name LIMIT 1');
 
     items.forEach(item => {
-      const qty = Number(item.quantity || 0);
-      const unitCost = Number(item.unit_cost || 0);
+      // Con presentación, la cantidad y el costo llegan por presentación y se pasan a la unidad del inventario aquí.
+      const presentation = resolvePresentationLine(item);
+      const qty = presentation ? presentation.quantity : Number(item.quantity || 0);
+      const unitCost = presentation ? presentation.unitCost : Number(item.unit_cost || 0);
+      const presentationCols = presentation
+        ? [presentation.id, presentation.name, presentation.presentationQty]
+        : ['', '', null];
       if (qty <= 0) return;
       if (unitCost <= 0) {
         throw new Error('Debes ingresar costo de compra mayor a 0 para todos los items recepcionados');
@@ -1225,9 +1341,10 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
           [qty, unitCost, totalCost, requirement_id, ins.id, ins.id]
         );
         runSql(
-          `INSERT INTO inventory_expenses (id, requirement_id, product_id, warehouse_id, quantity, unit_cost, total_cost, notes, created_by, purchase_date)
-             VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?)`,
-          [uuidv4(), requirement_id, ins.id, qty, unitCost, totalCost, lineNote('Recepción kardex (insumo)'), req.user.id, purchaseDate]
+          `INSERT INTO inventory_expenses (id, requirement_id, product_id, warehouse_id, quantity, unit_cost, total_cost, notes, created_by, purchase_date,
+                                           presentation_id, presentation_name, presentation_qty)
+             VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [uuidv4(), requirement_id, ins.id, qty, unitCost, totalCost, lineNote('Recepción kardex (insumo)'), req.user.id, purchaseDate, ...presentationCols]
         );
         return;
       }
@@ -1272,9 +1389,10 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
       );
 
       runSql(
-        `INSERT INTO inventory_expenses (id, requirement_id, product_id, warehouse_id, quantity, unit_cost, total_cost, notes, created_by, purchase_date)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [uuidv4(), requirement_id, product.id, warehouse.id, qty, unitCost, totalCost, lineNote('Recepción de compra'), req.user.id, purchaseDate]
+        `INSERT INTO inventory_expenses (id, requirement_id, product_id, warehouse_id, quantity, unit_cost, total_cost, notes, created_by, purchase_date,
+                                         presentation_id, presentation_name, presentation_qty)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [uuidv4(), requirement_id, product.id, warehouse.id, qty, unitCost, totalCost, lineNote('Recepción de compra'), req.user.id, purchaseDate, ...presentationCols]
       );
 
       // Como en Punto Fadey: el costo de compra pasa a ser el costo del producto y el precio de venta se corrige aquí.
@@ -1392,6 +1510,7 @@ function purchaseLinesUntil(to, productId = '') {
   return queryAll(
     `SELECT * FROM (
        SELECT e.id, e.requirement_id, e.product_id, e.quantity, e.unit_cost, e.total_cost, e.created_at,
+              COALESCE(e.presentation_name, '') AS presentation_name, e.presentation_qty,
               ${day} AS day,
               COALESCE(ir.supplier_id, '') AS supplier_id, COALESCE(ir.supplier_name, '') AS supplier_name,
               COALESCE(ir.document_number, '') AS document_number,
@@ -1540,6 +1659,8 @@ router.get('/purchases/cost-history/:productId', authenticateToken, requireRole(
       total: roundMoney(l.total_cost),
       supplier_name: l.supplier_name || 'Sin proveedor',
       document_number: l.document_number || '',
+      presentation_name: l.presentation_name || '',
+      presentation_qty: l.presentation_qty != null ? Number(l.presentation_qty) : null,
     }));
     res.json({ product_id: productId, name: lines[0]?.name || '', rows });
   } catch (err) {
