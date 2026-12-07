@@ -1756,8 +1756,12 @@ function updateTrayMenu() {
 
 function createTray() {
   if (tray) return;
-  const iconPath = path.join(__dirname, '..', 'client', 'public', 'pwa-icon-192.png');
-  const icon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
+  // En el instalador solo viaja client/dist (client/public no se empaqueta): sin esto la bandeja quedaba sin logo.
+  const iconPath = [
+    path.join(__dirname, '..', 'client', 'dist', 'pwa-icon-192.png'),
+    path.join(__dirname, '..', 'client', 'public', 'pwa-icon-192.png'),
+  ].find((p) => fs.existsSync(p));
+  const icon = iconPath ? nativeImage.createFromPath(iconPath).resize({ width: 32, height: 32 }) : nativeImage.createEmpty();
   tray = new Tray(icon);
   tray.setToolTip('Resto FADEY — Impresión (mantenga abierto para cobrar con ticket)');
   updateTrayMenu();

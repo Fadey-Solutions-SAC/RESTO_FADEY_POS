@@ -2,6 +2,15 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.27 — 2026-12-07
+
+- Regla nueva `.cursor/rules/no-subir-sin-aprobacion.mdc`: no hacer `git push` ni publicar instalador o APK sin aprobación explícita en el chat; solo commit local. El usuario actualiza a sus clientes los martes en la noche. Se ajustaron `git-comandos-copia.mdc`, `version-sistema.mdc` y `AGENTS.md`.
+- Logo en PC:
+  - La bandeja del sistema buscaba el icono en `client/public`, que no viaja en el instalador, y quedaba sin logo. Ahora usa `client/dist/pwa-icon-192.png`.
+  - El instalador avisa a Windows que refresque los iconos (`build/installer.nsh`), para que el acceso directo no siga mostrando el logo anterior tras reinstalar.
+- Revisión de esta PC: tiene la app 1.1.99 (13-nov), anterior al logo nuevo (1.2.4.6, 20-nov). La 1.2.51 se descargó el 25-nov y quedó pendiente, porque solo se instala sola cuando no hay usuarios.
+- Pendiente: probar el instalador nuevo en una PC (no se generó en este turno). Commit local, sin push.
+
 ## 1.2.5.26 — 2026-12-07
 
 - Producto «Agotado» (diseño aprobado con mockup).

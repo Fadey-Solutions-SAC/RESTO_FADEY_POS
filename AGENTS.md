@@ -32,10 +32,10 @@ Las reglas de `.cursor/rules/` siguen activas y mandan sobre este archivo si cho
 
 ## Al cerrar la tarea
 
-1. Si el cambio es de producto y va a commit con push, subir la versión en **ambos** `package.json` antes del commit, como indica `.cursor/rules/version-sistema.mdc`.
+1. Si el cambio es de producto y va a commit, subir la versión en **ambos** `package.json` antes del commit, como indica `.cursor/rules/version-sistema.mdc`.
 2. Añadir una entrada arriba de `CHANGELOG.md`: versión, qué se hizo, qué quedó pendiente si es real.
 3. Si cambió una ruta, un módulo, una tabla o una decisión de arquitectura, actualizar solo la sección afectada de `PROJECT_CONTEXT.md`. No copiar el detalle otra vez en este archivo.
-4. Commit y push del repo POS, y dejar al final de la respuesta los cinco comandos git de una línea que pide `.cursor/rules/git-comandos-copia.mdc`.
+4. Commit local del repo POS. **No hacer `git push` ni publicar instalador o APK sin aprobación explícita en el chat** (`.cursor/rules/no-subir-sin-aprobacion.mdc`): un push a `main` llega a los clientes, y el usuario actualiza los martes en la noche. Dejar al final de la respuesta los cinco comandos git de una línea que pide `.cursor/rules/git-comandos-copia.mdc`.
 
 ## Qué no hacer
 

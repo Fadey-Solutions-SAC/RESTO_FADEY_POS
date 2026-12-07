@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Comandos Git para el usuario
 
-**Obligatorio:** después de **modificar, crear o borrar** archivos dentro de este repositorio, el asistente debe **hacer el commit y el `git push` en ese mismo turno**, sin esperar a que el usuario lo pida. Luego, al final de la respuesta, incluir igual los pasos para subir todo a GitHub.
+**Obligatorio:** después de **modificar, crear o borrar** archivos dentro de este repositorio, el asistente hace el **commit local** en ese mismo turno. El **`git push` solo con aprobación explícita del usuario** en ese chat (ver `no-subir-sin-aprobacion.mdc`; las actualizaciones salen los martes en la noche). Al final de la respuesta, incluir igual los pasos para subir todo a GitHub, para que el usuario los corra cuando decida.
 
 También aplicar cuando el usuario pida explícitamente subir cambios, `git push`, actualizar el repo, o similar.
 

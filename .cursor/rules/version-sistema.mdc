@@ -19,9 +19,9 @@ Vite inyecta `client/package.json` como `__APP_VERSION__` (`client/src/utils/sys
 
 ## Cuándo subir
 
-En **cada** turno en el que el asistente haga commit y `git push` de cambios del producto (código, UI, servidor, etc.), **antes del commit** incrementar la versión.
+En **cada** turno en el que el asistente haga commit de cambios del producto (código, UI, servidor, etc.), **antes del commit** incrementar la versión, aunque el push espere la aprobación del usuario (`no-subir-sin-aprobacion.mdc`).
 
-No subir versión si el turno solo toca reglas `.cursor/rules`, docs sin release, o no hay push.
+No subir versión si el turno solo toca reglas `.cursor/rules`, docs sin release, o no hay commit.
 
 ## Cómo incrementar
 

@@ -1,0 +1,16 @@
+---
+description: No hacer push, ni publicar instalador o APK, sin aprobación explícita del usuario en ese chat. Las actualizaciones salen los martes en la noche.
+alwaysApply: true
+---
+
+# No subir nada sin aprobación
+
+Un `git push` a `origin main` despliega en la nube (Render sigue `main`) y llega a los clientes. Si sale fuera de horario, los clientes tienen interferencias mientras trabajan.
+
+- **No hacer `git push`** (a ninguna rama ni remoto) sin que el usuario lo apruebe en ese mismo chat, con palabras como «sube», «haz push» o «publica».
+- **No publicar** instalador, release de GitHub ni APK sin esa misma aprobación.
+- **Sí se puede** editar, probar y hacer **commit local**. Al terminar, decir que el cambio quedó en commit local sin subir.
+- El usuario actualiza a sus clientes **los martes en la noche** (hora de Lima). Si pide subir otro día, recordárselo una vez y hacer lo que decida.
+- Una aprobación vale para ese push o esa publicación, no para los siguientes.
+
+Esta regla manda sobre `git-comandos-copia.mdc` y `version-sistema.mdc` donde digan «commit y push en el mismo turno».
