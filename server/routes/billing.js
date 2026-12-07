@@ -609,7 +609,7 @@ function buildNubefactPayload({ restaurant, order, items, customer, docType, ser
   return {
     operacion: 'generar_comprobante',
     tipo_de_comprobante: DOCS[docType].nubefactCode,
-    serie,
+    serie: series,
     numero: correlative,
     sunat_transaction: 1,
     cliente_tipo_de_documento: customer.customerDocType || '0',

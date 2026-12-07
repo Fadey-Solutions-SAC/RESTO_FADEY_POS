@@ -1,6 +1,6 @@
 # Contexto del proyecto
 
-Versión de producto: **1.2.5.20** (`package.json` y `client/package.json`). En pantalla: `v 1.2.5.20`.
+Versión de producto: **1.2.5.21** (`package.json` y `client/package.json`). En pantalla: `v 1.2.5.21`.
 
 Este archivo describe el sistema tal como está en el código. No reemplaza `AGENTS.md` (cómo trabajar) ni `CHANGELOG.md` (qué cambió).
 
@@ -31,6 +31,7 @@ El asistente Android **no vive en este repo**. El cliente lo descarga desde `Fad
 - Nube: un Web Service de Render por cliente (`bash scripts/render-build.sh` / `bash scripts/render-start.sh`). Sirve API + `client/dist` en el mismo origen (`/api`). Guía: `DEPLOY_RENDER.md`. No se usa front en Vercel.
 - `LISTEN_HOST` es `0.0.0.0` si `RENDER` está definido; si no, `127.0.0.1`.
 - App empaquetada: la API embebida escucha en **3001**; el puente de impresión del asistente empieza en **3002** (`electron/main.js`).
+- Revisión antes de publicar: `npm run lint` (sintaxis del servidor y ESLint de servidor y cliente, `eslint.config.mjs`; solo los errores frenan, `npm run lint:warnings` muestra la limpieza pendiente) y `npm run test:unit` (flujos de dinero en `tests/moneyFlows.test.js` contra el servidor real con una base temporal, más las pruebas de RR. HH.). `npm run preflight` corre los dos.
 
 ## Árbol útil
 
@@ -43,6 +44,7 @@ El asistente Android **no vive en este repo**. El cliente lo descarga desde `Fad
 - `electron/` — asistente de impresión de PC y horario de consulta de usuarios.
 - `apps/central-platform/` — plataforma central SaaS.
 - `scripts/` — build, smoke, semver del instalador.
+- `tests/` — pruebas con `node:test`; `tests/helpers/testServer.js` arranca la API sobre una base temporal (nunca `restaurant.db`).
 - `.cursor/rules/` — reglas ya activas (idioma, versión, git, remoto).
 
 ## Roles
@@ -114,7 +116,7 @@ Socket.IO usa el path `/socket.io/`.
 
 ## Datos principales
 
-Tablas creadas en `server/database.js` (no es la lista de columnas): `restaurants`, `users`, `user_work_sessions`, `user_work_activity_events`, `customers`, `categories`, `products`, `product_variants`, `orders`, `order_items`, `order_station_state`, `tables`, `hotel_rooms`, `hotel_room_types`, `hotel_bookings`, `hotel_booking_rooms`, `hotel_booking_guests`, `hotel_stays`, `academy_videos`, `reservations`, `cash_registers`, `cash_movements`, `delivery_assignments`, `electronic_documents`, `inventory_logs`, `insumos`, `kardex`, `recetas`, `suppliers`, `purchase_orders`, `promotions`, `loyalty_surveys`, `git_cards_*`, `customer_credits`, `print_jobs`, `printer_routes`, `printer_settings`, `app_settings`, `business_config_*`, `audit_logs`.
+Tablas creadas en `server/database.js` (no es la lista de columnas): `restaurants`, `users`, `user_work_sessions`, `user_work_activity_events`, `customers`, `categories`, `products`, `product_variants`, `orders`, `order_items`, `order_station_state`, `tables`, `hotel_rooms`, `hotel_room_types`, `hotel_bookings`, `hotel_booking_rooms`, `hotel_booking_guests`, `hotel_stays`, `academy_videos`, `reservations`, `cash_registers`, `cash_movements`, `delivery_assignments`, `electronic_documents`, `inventory_logs`, `insumos`, `kardex`, `recetas`, `suppliers`, `purchase_orders` (sin uso desde 1.2.5.21: las compras van en `inventory_requirements`), `promotions`, `loyalty_surveys`, `git_cards_*`, `customer_credits`, `print_jobs`, `printer_routes`, `printer_settings`, `app_settings`, `business_config_*`, `audit_logs`.
 
 ## Asistentes de impresión
 

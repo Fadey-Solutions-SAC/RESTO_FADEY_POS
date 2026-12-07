@@ -77,7 +77,6 @@ function looksLikeCmsBase64(value) {
 function tryLoadNodeForge() {
   try {
     // Opcional: npm i node-forge — requerido para verificación completa PKCS#7.
-    // eslint-disable-next-line import/no-extraneous-dependencies, global-require
     return require('node-forge');
   } catch {
     return null;

@@ -2088,13 +2088,7 @@ function previewCajaGitCustomer(customerId) {
     throw err;
   }
   const cycle = getActiveCycle(customer.id);
-  if (cycle) {
-    try {
-      assertRestaurant(cycle.restaurant_id);
-    } catch (err) {
-      throw err;
-    }
-  }
+  if (cycle) assertRestaurant(cycle.restaurant_id);
   const card = publicCardPayload(customer);
   return {
     customer: {

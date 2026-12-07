@@ -1,7 +1,7 @@
 {
   "name": "restaurant-client",
   "private": true,
-  "version": "1.2.5.20",
+  "version": "1.2.5.21",
   "type": "module",
   "scripts": {
     "dev": "vite",

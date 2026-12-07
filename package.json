@@ -1,6 +1,6 @@
 {
   "name": "restaurant-platform",
-  "version": "1.2.5.20",
+  "version": "1.2.5.21",
   "description": "Plataforma completa para restaurante - Admin, Cocina, POS, Cliente, Delivery",
   "private": true,
   "workspaces": [
@@ -23,9 +23,11 @@
     "efact-api": "python server/efact/api_server.py",
     "smoke": "node scripts/smoke-test.js",
     "verify:roles": "node scripts/verify-roles.js",
-    "preflight": "npm run lint && npm run smoke && npm run verify:roles && npm run build",
+    "preflight": "npm run lint && npm run test:unit && npm run smoke && npm run verify:roles && npm run build",
     "test": "npm run smoke",
-    "lint": "node scripts/lint-check.js",
+    "test:unit": "node --test tests/moneyFlows.test.js server/services/hrAttendanceCalc.test.js server/services/hrAttendance.rules.test.js",
+    "lint": "node scripts/lint-check.js && eslint . --quiet",
+    "lint:warnings": "eslint .",
     "reset-demo": "node scripts/reset-demo.js",
     "prepare:first-owner": "node scripts/prepare-first-owner.js",
     "serve:offer": "npx --yes serve rolando-offer -l 8080",
@@ -56,9 +58,14 @@
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "cross-env": "^7.0.3",
     "electron": "^37.10.3",
-    "electron-builder": "^24.13.3"
+    "electron-builder": "^24.13.3",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^17.15.0"
   },
   "optionalDependencies": {
     "printer": "*"

@@ -99,7 +99,6 @@ let localServer = null;
 let printerLib = null;
 try {
   // Fallback nativo RAW si el módulo está disponible en esa instalación.
-  // eslint-disable-next-line global-require, import/no-extraneous-dependencies
   printerLib = require('printer');
   console.log('[electron-printing] módulo "printer" cargado');
 } catch (err) {

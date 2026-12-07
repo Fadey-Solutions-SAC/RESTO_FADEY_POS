@@ -373,7 +373,7 @@ async function request(endpoint, options = {}, attempt = 0) {
   delete fetchOptions._retryContext;
   const retryContext = String(options._retryContext || '').trim();
 
-  const useLocalFallback = () => {
+  const localFallback = () => {
     if (skipOffline) return null;
     if (method === 'GET') {
       const cached = overlayCachedGet(endpoint, readGetCache(endpoint));
@@ -388,7 +388,7 @@ async function request(endpoint, options = {}, attempt = 0) {
   };
 
   if (!skipOffline && isBrowserOffline()) {
-    const local = useLocalFallback();
+    const local = localFallback();
     if (local != null) return local;
   }
 
@@ -409,7 +409,7 @@ async function request(endpoint, options = {}, attempt = 0) {
     res = await fetch(url, { ...fetchOptions, headers, cache: fetchOptions.cache || 'no-store' });
   } catch (err) {
     if (timeoutId) clearTimeout(timeoutId);
-    const local = useLocalFallback();
+    const local = localFallback();
     if (local != null && isNetworkFailure(err)) return local;
     if (isNetworkFailure(err) && canRetryWhileApiRestarts(method, skipOffline, attempt)) {
       showApiReconnecting();

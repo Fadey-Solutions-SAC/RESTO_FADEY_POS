@@ -2,6 +2,18 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.21 — 2026-12-07
+
+- Fase 3 de la propuesta (calidad), puntos 10, 12 y 9.
+- Lint de verdad: ESLint 9 para servidor, scripts, Electron, pruebas y cliente React (`eslint.config.mjs`, reglas de hooks de React). `npm run lint` frena solo con errores reales (variable no definida, hooks mal llamados, claves duplicadas, código inalcanzable). Las variables sin usar y las dependencias de efectos quedan como avisos (190 hoy, `npm run lint:warnings`) para limpiarlos al tocar cada archivo.
+- Fallos que encontró el lint, ya corregidos:
+  - Facturación con Nubefact: el comprobante usaba una variable inexistente (`serie`) y fallaba al emitir. Ahora manda la serie correcta. eFact no estaba afectado.
+  - `api.js`: la función interna `useLocalFallback` se llama `localFallback` (no es un hook de React; sin cambio de comportamiento).
+  - `gitCardsService`: se quitó un try/catch que solo volvía a lanzar el error.
+- Código sin uso eliminado: la pantalla vieja `pages/admin/Dashboard.jsx` (ninguna ruta la abría y llamaba a una función inexistente) y las rutas `POST /api/inventory/requirements/low-stock`, `POST /api/inventory/purchase-orders` y `PUT /api/inventory/purchase-orders/:id/receive`, que ninguna pantalla usaba. La tabla `purchase_orders` se deja en la base.
+- Pruebas de los flujos de dinero (`npm run test:unit`, `tests/moneyFlows.test.js`): arrancan el servidor real sobre una base temporal y prueban apertura de caja, egreso, requerimiento, recepción con adelanto (stock, precio de venta, doble clic), pago al proveedor por partes (no deja pagar de más ni pagar dos veces; el efectivo sale de la caja y la transferencia no), cobro de una venta (doble clic no genera otro comprobante) y cierre de caja (efectivo esperado y diferencia). `npm run preflight` las corre.
+- Pendiente: pruebas de emisión de comprobante electrónico (necesita el proveedor SUNAT de prueba) y la limpieza de los 190 avisos. La traducción al inglés incompleta y el README desactualizado siguen sin tocar.
+
 ## 1.2.5.20 — 2026-12-07
 
 - Academia: cada usuario ve solo los videos de los módulos que tiene habilitados, más los generales (Chat de Pix y Mensajes del equipo). Admin y maestro siguen viendo todos.
