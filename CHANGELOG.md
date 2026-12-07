@@ -2,6 +2,16 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.19 — 2026-12-07
+
+- Almacén → Requerimiento y Recepción con una interfaz con color y jerarquía (`WarehouseFlowUi.jsx`, clases `rf-wh-*` en `index.css`):
+  - Pasos arriba (Requerimiento → Recepción → Pago al proveedor), con el paso actual en azul y los anteriores en verde; también se ven en Proveedores. Cada paso lleva a su vista.
+  - Tarjetas con ícono de color, botones principales llenos (azul «Ver sugerencias» e «Ir a Recepción», verde «Generar requerimiento» y «Registrar recepción»; antes heredaban el gris del tema y parecían deshabilitados).
+  - Etiquetas de color: tipo (Insumo / Producto), motivo (Stock bajo / Merma / Agregado a mano) y «Adicional» en Recepción. Barra de stock que compara lo que hay con lo que habrá al recibir.
+  - Recepción: tres totales destacados (ítems a recibir, total de la compra y lo que queda por pagar), proveedor, documento, fecha y notas en una sola tarjeta, y pago con botones de color (Pagado, Adelanto, Pago pendiente). Sin requerimiento, muestra un botón para ir a crearlo.
+  - Modo oscuro y celular revisados (en celular los pasos muestran solo el nombre).
+- Sin cambios de lógica, rutas ni API.
+
 ## 1.2.5.18 — 2026-12-07
 
 - Velocidad del cliente: las pantallas se cargan por separado al abrirlas (`React.lazy` con `client/src/utils/lazyWithRetry.js`). El archivo principal bajó de 3,5 MB a 788 KB (253 KB comprimido). Login, el marco del menú y los componentes de fondo siguen en el archivo principal.

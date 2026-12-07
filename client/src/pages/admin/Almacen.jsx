@@ -9,6 +9,7 @@ import {
   MdSearch, MdWarning, MdAdd, MdRemove, MdDownload, MdDeleteOutline, MdEdit,
   MdViewInAr, MdMonetizationOn, MdSwapHoriz, MdInventory2,
   MdStorefront, MdWarehouse, MdChevronRight, MdExpandMore,
+  MdArrowForward, MdMoveToInbox, MdShoppingCart, MdPayments, MdLocalShipping, MdReceiptLong,
 } from 'react-icons/md';
 import { FaCoins } from 'react-icons/fa';
 import Modal from '../../components/Modal';
@@ -17,6 +18,7 @@ import InsumoCreateModal from '../../components/InsumoCreateModal';
 import InventoryExpensesDashboard from '../../components/admin/InventoryExpensesDashboard';
 import DownloadExcelTxtButtons from '../../components/admin/DownloadExcelTxtButtons';
 import RequirementWorkspace from '../../components/admin/RequirementWorkspace';
+import { WarehouseCardHead, WarehouseFlowSteps, WarehouseStockBar, WarehouseTypeChip } from '../../components/admin/WarehouseFlowUi';
 import SuppliersPanel from '../../components/admin/SuppliersPanel';
 import { formatCatalogNameInput } from '../../utils/catalogNameFormat';
 import {
@@ -1386,6 +1388,14 @@ export default function Almacen() {
     return Math.round((fromReq + fromExtra) * 100) / 100;
   })();
 
+  const receptionPendingToPay = (() => {
+    if (receptionPayMode === 'credit') return receptionGrandTotal;
+    if (receptionPayMode === 'partial') {
+      return Math.max(0, Math.round((receptionGrandTotal - Number(receptionPayAmount || 0)) * 100) / 100);
+    }
+    return 0;
+  })();
+
   const calcReceptionTotal = (productId) => {
     const row = receptionForm[productId] || {};
     const qty = Number(row.quantity || 0);
@@ -1398,7 +1408,16 @@ export default function Almacen() {
   if (activeView !== 'movimiento_interno') {
     return (
       <>
-      <div>
+      <div className="space-y-4">
+        {['requerimiento', 'recepcion', 'proveedores'].includes(activeView) ? (
+          <WarehouseFlowSteps
+            current={activeView}
+            onGo={(view) => {
+              setActiveView(view);
+              setSearchParams({ view });
+            }}
+          />
+        ) : null}
         {activeView === 'requerimiento' && (
           <RequirementWorkspace
             products={products}
@@ -1421,32 +1440,71 @@ export default function Almacen() {
         )}
 
         {activeView === 'recepcion' && (
-          <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-            <h3 className="font-bold rf-section-title mb-4">Recepción de mercadería</h3>
+          <div className="space-y-4">
             {!latestRequirement?.items?.length ? (
-              <div className="text-sm ui-text-muted bg-slate-50 border border-slate-200 rounded-lg p-4">
-                No hay requerimientos descargados. Primero crea uno en Requerimiento.
+              <div className="rf-wh-card bg-white">
+                <div className="rf-wh-empty">
+                  <MdMoveToInbox className="rf-wh-empty__icon" aria-hidden="true" />
+                  <p className="font-semibold text-[var(--ui-body-text)]">No hay nada por recibir</p>
+                  <p className="mt-1">Primero genera un requerimiento.</p>
+                  <button
+                    type="button"
+                    className="rf-wh-btn rf-wh-btn--blue mt-4"
+                    onClick={() => {
+                      setActiveView('requerimiento');
+                      setSearchParams({ view: 'requerimiento' });
+                    }}
+                  >
+                    Ir a Requerimiento <MdArrowForward aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             ) : (
-              <div className="space-y-4">
-                <div className="text-xs ui-text-muted flex flex-wrap items-center gap-3">
-                  <span>
-                    Requerimiento: <strong>{latestRequirement.id?.slice(0, 8)}</strong> · Estado:{' '}
-                    <strong>{latestRequirement.status}</strong>
-                  </span>
-                  {latestRequirement.status === 'pending' ? (
-                    <button
-                      type="button"
-                      className="text-red-600 hover:text-red-700 font-medium inline-flex items-center gap-1"
-                      onClick={() => void deletePendingRequirement()}
-                    >
-                      <MdDeleteOutline /> Eliminar plantilla
-                    </button>
-                  ) : null}
+              <>
+                <div className="rf-wh-kpis">
+                  <div className="rf-wh-kpi rf-wh-kpi--blue">
+                    <MdInventory2 className="rf-wh-kpi__icon" aria-hidden="true" />
+                    <div>
+                      <p className="rf-wh-kpi__label">Ítems a recibir</p>
+                      <p className="rf-wh-kpi__value">{receptionSelectedKeys.length} <span className="text-sm font-semibold">de {allReceptionRowKeys.length}</span></p>
+                    </div>
+                  </div>
+                  <div className="rf-wh-kpi rf-wh-kpi--green">
+                    <MdShoppingCart className="rf-wh-kpi__icon" aria-hidden="true" />
+                    <div>
+                      <p className="rf-wh-kpi__label">Total de la compra</p>
+                      <p className="rf-wh-kpi__value">{formatCurrency(receptionGrandTotal)}</p>
+                    </div>
+                  </div>
+                  <div className={`rf-wh-kpi ${receptionPendingToPay > 0 ? 'rf-wh-kpi--amber' : 'rf-wh-kpi--violet'}`}>
+                    <MdPayments className="rf-wh-kpi__icon" aria-hidden="true" />
+                    <div>
+                      <p className="rf-wh-kpi__label">Queda por pagar</p>
+                      <p className="rf-wh-kpi__value">{formatCurrency(receptionPendingToPay)}</p>
+                    </div>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-sm font-medium text-[var(--ui-body-text)] mb-1">Proveedor</label>
+
+                <section className="rf-wh-card bg-white space-y-4">
+                  <WarehouseCardHead
+                    icon={MdLocalShipping}
+                    tone="violet"
+                    title="Proveedor y documento"
+                    sub={`Requerimiento ${latestRequirement.id?.slice(0, 8) || ''} · ${latestRequirement.status === 'pending' ? 'pendiente de recibir' : latestRequirement.status}`}
+                  >
+                    {latestRequirement.status === 'pending' ? (
+                      <button
+                        type="button"
+                        className="btn-secondary text-sm inline-flex items-center gap-1 text-red-600 hover:bg-red-50"
+                        onClick={() => void deletePendingRequirement()}
+                      >
+                        <MdDeleteOutline /> Eliminar requerimiento
+                      </button>
+                    ) : null}
+                  </WarehouseCardHead>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="rf-wh-label">Proveedor</label>
                     <select
                       value={receptionSupplierId}
                       onChange={(e) => {
@@ -1476,7 +1534,7 @@ export default function Almacen() {
                     ) : null}
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-[var(--ui-body-text)] mb-1">Documento</label>
+                    <label className="rf-wh-label">Documento</label>
                     <input
                       value={receptionDocument}
                       onChange={(e) => setReceptionDocument(e.target.value)}
@@ -1484,26 +1542,52 @@ export default function Almacen() {
                       placeholder="Factura, boleta o guía"
                     />
                   </div>
+                  <div>
+                    <label className="rf-wh-label">Fecha de compra</label>
+                    <input
+                      type="date"
+                      value={receptionPurchaseDate}
+                      onChange={(e) => setReceptionPurchaseDate(e.target.value)}
+                      className="input-field"
+                      title="Día en que se realizó la compra (puede ser distinto al registro en sistema)."
+                    />
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-4">
+                    <label className="rf-wh-label">Notas</label>
+                    <input
+                      value={receptionNotes}
+                      onChange={e => setReceptionNotes(e.target.value)}
+                      className="input-field"
+                      placeholder="Observaciones de compra (opcional)"
+                    />
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2 items-center">
+                </section>
+
+                <section className="rf-wh-card rf-wh-card--flush bg-white">
+                <div className="p-4">
+                  <WarehouseCardHead
+                    icon={MdReceiptLong}
+                    tone="teal"
+                    title="Productos a recibir"
+                    sub={`${receptionSelectedKeys.length} de ${allReceptionRowKeys.length} seleccionado(s) · cantidad, costo y precio de venta`}
+                  >
                   <button type="button" className="btn-secondary text-sm flex items-center gap-1" onClick={openReceptionAddModal}>
-                    <MdAdd className="text-lg" /> Agregar producto adicional
+                    <MdAdd className="text-lg" /> Agregar producto
                   </button>
                   <button type="button" className="btn-secondary text-sm" onClick={selectAllReceptionRows}>
                     Seleccionar todo
                   </button>
                   <button type="button" className="btn-secondary text-sm" onClick={deselectAllReceptionRows}>
-                    Deseleccionar todo
+                    Ninguno
                   </button>
-                  <span className="text-xs ui-text-muted">
-                    {receptionSelectedKeys.length} de {allReceptionRowKeys.length} seleccionado(s)
-                  </span>
+                  </WarehouseCardHead>
                 </div>
-                <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                  <table className="w-full text-sm">
+                <div className="overflow-x-auto">
+                  <table className="rf-wh-table min-w-[52rem]">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200">
-                        <th className="text-left p-2.5 font-medium w-12">
+                      <tr>
+                        <th className="text-left w-12">
                           <input
                             type="checkbox"
                             checked={allReceptionRowKeys.length > 0 && receptionSelectedKeys.length === allReceptionRowKeys.length}
@@ -1511,19 +1595,19 @@ export default function Almacen() {
                             title="Seleccionar todo"
                           />
                         </th>
-                        <th className="text-left p-2.5 font-medium">Producto</th>
-                        <th className="text-left p-2.5 font-medium">Stock</th>
-                        <th className="text-left p-2.5 font-medium">Almacén</th>
-                        <th className="text-left p-2.5 font-medium">Cantidad compra</th>
-                        <th className="text-left p-2.5 font-medium">Costo compra</th>
-                        <th className="text-left p-2.5 font-medium">Precio venta</th>
-                        <th className="text-left p-2.5 font-medium">Total</th>
-                        <th className="text-left p-2.5 font-medium w-28">Acciones</th>
+                        <th className="text-left min-w-[13rem]">Producto</th>
+                        <th className="text-left min-w-[6rem]">Stock</th>
+                        <th className="text-left">Almacén</th>
+                        <th className="text-left min-w-[6rem]">Cantidad</th>
+                        <th className="text-left min-w-[6.5rem]">Costo unit.</th>
+                        <th className="text-left min-w-[6.5rem]">Precio venta</th>
+                        <th className="text-right">Total</th>
+                        <th className="w-28" />
                       </tr>
                     </thead>
                     <tbody>
                       {latestRequirement.items.map(item => (
-                        <tr key={item.id} className={`border-b border-slate-100 ${!isReceptionRowSelected(receptionReqKey(item.product_id)) ? 'opacity-50' : ''}`}>
+                        <tr key={item.id} className={!isReceptionRowSelected(receptionReqKey(item.product_id)) ? 'opacity-50' : ''}>
                           <td className="p-2.5">
                             <input
                               type="checkbox"
@@ -1531,13 +1615,14 @@ export default function Almacen() {
                               onChange={() => toggleReceptionRow(receptionReqKey(item.product_id))}
                             />
                           </td>
-                          <td className="p-2.5 font-medium text-slate-700">
-                            {item.product_name}
-                            {item.item_type === 'insumo' ? (
-                              <span className="ml-2 text-[10px] uppercase tracking-wide text-amber-700 font-semibold">Insumo</span>
-                            ) : null}
+                          <td className="p-2.5">
+                            <span className="font-semibold">{item.product_name}</span>
+                            <span className="block mt-0.5"><WarehouseTypeChip itemType={item.item_type} /></span>
                           </td>
-                          <td className="p-2.5 text-red-600 font-semibold whitespace-nowrap">{item.live_stock ?? item.current_stock}{item.unit ? ` ${item.unit}` : ''}</td>
+                          <td className="p-2.5 whitespace-nowrap tabular-nums">
+                            {item.live_stock ?? item.current_stock}{item.unit ? ` ${item.unit}` : ''}
+                            <WarehouseStockBar current={item.live_stock ?? item.current_stock} incoming={receptionForm[item.product_id]?.quantity} />
+                          </td>
                           <td className="p-2.5 text-[var(--ui-muted)]">{item.warehouse_name || '-'}</td>
                           <td className="p-2.5">
                             <input
@@ -1574,16 +1659,16 @@ export default function Almacen() {
                                 value={receptionForm[item.product_id]?.sale_price ?? ''}
                                 onFocus={(e) => e.target.select()}
                                 onChange={e => updateReceptionField(item.product_id, 'sale_price', e.target.value)}
-                                className="input-field py-1.5 border-emerald-300 bg-emerald-50/40 font-semibold text-emerald-800"
+                                className="input-field py-1.5 rf-wh-sale-input"
                               />
                             )}
                           </td>
-                          <td className="p-2.5 font-semibold text-slate-700">{formatCurrency(calcReceptionTotal(item.product_id))}</td>
+                          <td className="p-2.5 text-right font-bold tabular-nums">{formatCurrency(calcReceptionTotal(item.product_id))}</td>
                           <td className="p-2.5" />
                         </tr>
                       ))}
                       {receptionExtraLines.map((line) => (
-                        <tr key={line.lineId} className={`border-b border-slate-100 bg-sky-50/40 ${!isReceptionRowSelected(receptionExtraKey(line.lineId)) ? 'opacity-50' : ''}`}>
+                        <tr key={line.lineId} className={!isReceptionRowSelected(receptionExtraKey(line.lineId)) ? 'opacity-50' : ''}>
                           <td className="p-2.5">
                             <input
                               type="checkbox"
@@ -1591,11 +1676,14 @@ export default function Almacen() {
                               onChange={() => toggleReceptionRow(receptionExtraKey(line.lineId))}
                             />
                           </td>
-                          <td className="p-2.5 font-medium text-slate-800">
-                            {line.product_name}
-                            <span className="ml-2 text-[10px] uppercase tracking-wide text-sky-700 font-semibold">Adicional</span>
+                          <td className="p-2.5">
+                            <span className="font-semibold">{line.product_name}</span>
+                            <span className="mt-0.5 flex flex-wrap gap-1">
+                              <WarehouseTypeChip itemType={line.lineKind === 'insumo' ? 'insumo' : 'product'} />
+                              <span className="rf-wh-chip rf-wh-chip--extra">Adicional</span>
+                            </span>
                           </td>
-                          <td className="p-2.5 text-sky-600 font-semibold">
+                          <td className="p-2.5 tabular-nums">
                             {line.lineKind === 'insumo'
                               ? (() => {
                                   const k = kardexInsumos.find((x) => x.id === line.product_id);
@@ -1653,11 +1741,11 @@ export default function Almacen() {
                                 value={line.sale_price ?? ''}
                                 onFocus={(e) => e.target.select()}
                                 onChange={(e) => updateReceptionExtraField(line.lineId, 'sale_price', e.target.value)}
-                                className="input-field py-1.5 border-emerald-300 bg-emerald-50/40 font-semibold text-emerald-800"
+                                className="input-field py-1.5 rf-wh-sale-input"
                               />
                             )}
                           </td>
-                          <td className="p-2.5 font-semibold text-slate-700">
+                          <td className="p-2.5 text-right font-bold tabular-nums">
                             {formatCurrency((Number(line.quantity || 0)) * (Number(line.unit_cost || 0)))}
                           </td>
                           <td className="p-2.5">
@@ -1676,43 +1764,29 @@ export default function Almacen() {
                     </tbody>
                   </table>
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-[var(--ui-body-text)] mb-1">Fecha de compra</label>
-                  <input
-                    type="date"
-                    value={receptionPurchaseDate}
-                    onChange={(e) => setReceptionPurchaseDate(e.target.value)}
-                    className="input-field w-auto max-w-xs"
+                </section>
+
+                <section className="rf-wh-card bg-white space-y-3">
+                  <WarehouseCardHead
+                    icon={MdPayments}
+                    tone="green"
+                    title="Pago al proveedor"
+                    sub={`Total de la compra ${formatCurrency(receptionGrandTotal)}`}
                   />
-                  <p className="text-[10px] text-[var(--ui-muted)] mt-1">Día en que se realizó la compra (puede ser distinto al registro en sistema).</p>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-[var(--ui-body-text)] mb-1">Notas</label>
-                  <input
-                    value={receptionNotes}
-                    onChange={e => setReceptionNotes(e.target.value)}
-                    className="input-field"
-                    placeholder="Observaciones de compra (opcional)"
-                  />
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 max-w-xl">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <p className="text-sm font-semibold rf-section-title">Pago al proveedor</p>
-                    <p className="text-sm">
-                      Total <b className="tabular-nums text-slate-800">{formatCurrency(receptionGrandTotal)}</b>
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
+                  <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+                  <div className="space-y-3 max-w-xl">
+                  <div className="rf-wh-seg grid-cols-3">
                     {[
-                      ['full', 'Pagado'],
-                      ['partial', 'Adelanto'],
-                      ['credit', 'Pago pendiente'],
-                    ].map(([value, text]) => (
+                      ['full', 'Pagado', 'rf-wh-seg__btn--green'],
+                      ['partial', 'Adelanto', 'rf-wh-seg__btn--violet'],
+                      ['credit', 'Pago pendiente', 'rf-wh-seg__btn--amber'],
+                    ].map(([value, text, tone]) => (
                       <button
                         key={value}
                         type="button"
                         onClick={() => setReceptionPayMode(value)}
-                        className={`h-9 rounded-md text-xs font-semibold ${receptionPayMode === value ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500'}`}
+                        aria-pressed={receptionPayMode === value}
+                        className={`rf-wh-seg__btn ${receptionPayMode === value ? tone : ''}`}
                       >
                         {text}
                       </button>
@@ -1744,7 +1818,7 @@ export default function Almacen() {
                           onChange={(e) => setReceptionPayAmount(e.target.value)}
                         />
                       ) : (
-                        <span className="grid place-items-center rounded-lg bg-emerald-50 text-sm font-semibold text-emerald-700">
+                        <span className="rf-wh-chip rf-wh-chip--insumo justify-center rounded-lg text-sm">
                           Paga el total
                         </span>
                       )}
@@ -1760,15 +1834,19 @@ export default function Almacen() {
                       ? ` Queda por pagar ${formatCurrency(Math.max(0, receptionGrandTotal - Number(receptionPayAmount)))}.`
                       : ''}
                   </p>
-                </div>
-                <button
-                  className="btn-primary"
-                  onClick={registerReception}
-                  disabled={receptionSubmitting || receptionGrandTotal <= 0 || (receptionSupplierId === '__new__' && !receptionNewSupplier.trim())}
-                >
-                  {receptionSubmitting ? 'Registrando…' : 'Registrar recepción'}
-                </button>
-              </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="rf-wh-btn rf-wh-btn--green px-6 py-3 text-base"
+                    onClick={registerReception}
+                    disabled={receptionSubmitting || receptionGrandTotal <= 0 || (receptionSupplierId === '__new__' && !receptionNewSupplier.trim())}
+                  >
+                    <MdMoveToInbox className="text-xl" aria-hidden="true" />
+                    {receptionSubmitting ? 'Registrando…' : 'Registrar recepción'}
+                  </button>
+                  </div>
+                </section>
+              </>
             )}
           </div>
         )}

@@ -1,6 +1,6 @@
 # Contexto del proyecto
 
-Versión de producto: **1.2.5.18** (`package.json` y `client/package.json`). En pantalla: `v 1.2.5.18`.
+Versión de producto: **1.2.5.19** (`package.json` y `client/package.json`). En pantalla: `v 1.2.5.19`.
 
 Este archivo describe el sistema tal como está en el código. No reemplaza `AGENTS.md` (cómo trabajar) ni `CHANGELOG.md` (qué cambió).
 
@@ -124,6 +124,7 @@ Tablas creadas en `server/database.js` (no es la lista de columnas): `restaurant
 
 ## Decisiones que el código ya tomó
 
+- Almacén (Requerimiento, Recepción y Proveedores) usa las piezas de `client/src/components/admin/WarehouseFlowUi.jsx` y las clases `rf-wh-*` de `index.css`, que traen su variante de modo oscuro. Los botones principales del flujo no dependen de `--ui-accent` del tema.
 - Pantallas con carga diferida en `client/src/App.jsx` (`lazyWithRetry`). Las del personal de uso diario se precargan tras el login para funcionar sin conexión. Una pantalla nueva se agrega con `lazyWithRetry(() => import(...))`, no con import fijo.
 - Ajustes de esquema en rutas o servicios: envolver con `schemaOnce` (`server/utils/schemaOnce.js`) para que no corran en cada petición.
 
