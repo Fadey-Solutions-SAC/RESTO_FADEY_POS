@@ -126,4 +126,4 @@ async function startTestServer() {
   return { api, stop, logs };
 }
 
-module.exports = { startTestServer };
+module.exports = { startTestServer, seedDatabase };

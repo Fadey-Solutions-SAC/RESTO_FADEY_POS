@@ -48,6 +48,8 @@ export default function RequirementWorkspace({ products = [], kardexInsumos = []
   const [draft, setDraft] = useState([]);
   const [search, setSearch] = useState('');
   const [current, setCurrent] = useState(null);
+  /** Pedido cargado con «Modificar»: al generar, la lista nueva lo reemplaza (si todavía no llegó nada). */
+  const [editingId, setEditingId] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -156,14 +158,16 @@ export default function RequirementWorkspace({ products = [], kardexInsumos = []
       toast.error('Indica la cantidad de al menos un producto');
       return;
     }
-    if (current?.id && !window.confirm('Ya hay un requerimiento generado. ¿Reemplazarlo por esta lista?')) return;
     setBusy(true);
     setMessage('');
     try {
-      await api.post('/inventory/requirements', { items: lines });
+      await api.post('/inventory/requirements', { items: lines, replace_id: editingId || undefined });
       setDraft([]);
+      setEditingId('');
       await loadCurrent();
-      setMessage('Requerimiento generado. Puedes descargarlo, modificarlo o cancelarlo abajo, y luego recibirlo en Recepción.');
+      setMessage(editingId
+        ? 'Requerimiento actualizado. Puedes descargarlo, modificarlo o cancelarlo abajo, y luego recibirlo en Recepción.'
+        : 'Requerimiento generado. Se suma a los pedidos por recibir; puedes descargarlo, modificarlo o cancelarlo abajo.');
       toast.success('Requerimiento generado');
     } catch (err) {
       toast.error(err.message || 'No se pudo generar el requerimiento');
@@ -189,6 +193,7 @@ export default function RequirementWorkspace({ products = [], kardexInsumos = []
 
   const modify = () => {
     if (!current?.items?.length) return;
+    setEditingId(current.id);
     setDraft(current.items.map((it) => ({
       product_id: it.product_id,
       item_type: it.item_type || 'product',
@@ -360,7 +365,7 @@ export default function RequirementWorkspace({ products = [], kardexInsumos = []
         <div className="p-4">
           <WarehouseCardHead icon={MdChecklist} tone="amber" title={`Lista para pedir (${draft.length})`} sub={draftSummary}>
             {draft.length ? (
-              <button type="button" className="btn-secondary text-sm" onClick={() => setDraft([])}>Vaciar lista</button>
+              <button type="button" className="btn-secondary text-sm" onClick={() => { setDraft([]); setEditingId(''); }}>Vaciar lista</button>
             ) : null}
             <button type="button" className="rf-wh-btn rf-wh-btn--green" disabled={busy || !draft.length} onClick={() => void generate()}>
               <MdTaskAlt className="text-lg" aria-hidden="true" /> Generar requerimiento

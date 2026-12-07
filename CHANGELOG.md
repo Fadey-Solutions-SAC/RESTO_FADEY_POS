@@ -2,6 +2,19 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.22 — 2026-12-07
+
+- Fase 4, punto 13: pedidos por recibir y recepción parcial en Almacén (diseño aprobado con mockup).
+  - Varios pedidos abiertos a la vez: generar un requerimiento ya no borra el anterior. «Modificar» reemplaza solo el pedido editado, si todavía no llegó nada.
+  - Recepción muestra la lista «Pedidos por recibir» (Pendiente en azul, Parcial en ámbar con barra de avance y lo que falta en soles) y tres totales: pedidos por recibir, recibidos a medias y valor por llegar.
+  - Por producto: Pedido, Ya llegó, Llega hoy (parte de lo que falta) y Falta. Lo ya completo se ve en verde sin campos. Un aviso dice si el pedido queda completo o seguirá Parcial.
+  - Cada entrega suma a la deuda del pedido con el proveedor (crédito, adelanto o pagado, igual que antes) y conserva el proveedor de la primera entrega. Los documentos de cada entrega se juntan.
+  - «Cerrar sin el resto» para un pedido Parcial que el proveedor ya no completará; lo recibido y la deuda se mantienen.
+  - API: `GET /api/inventory/requirements/open`, `POST /api/inventory/requirements/:id/close`, `GET /requirements/latest?id=`, `replace_id` al crear y `delivery_key` al recibir (un reintento de la misma entrega no suma dos veces). Columnas nuevas en `inventory_requirements`: `deliveries`, `closed_at`, `short_closed`, `last_delivery_key`.
+- Pruebas: `tests/partialReception.test.js` (varios pedidos, entrega parcial, reintento, segunda entrega, deuda acumulada, cierre sin el resto y «Modificar»). `npm run test:unit` pasa 13 de 13.
+- Verificado en el navegador con una base de prueba: entrega parcial, aviso, totales, cierre sin el resto y vista de celular sin desborde.
+- Pendiente: en pantallas medianas la tabla de productos se desplaza a lo ancho para ver costo y precio de venta.
+
 ## 1.2.5.21 — 2026-12-07
 
 - Fase 3 de la propuesta (calidad), puntos 10, 12 y 9.

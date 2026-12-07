@@ -113,6 +113,11 @@ function createWarehouseSchema() {
     ['total_amount', 'REAL DEFAULT 0'],
     ['paid_amount', 'REAL DEFAULT 0'],
     ['pay_method', "TEXT DEFAULT ''"],
+    // Entregas parciales: varias recepciones por pedido; se puede cerrar sin el resto.
+    ['deliveries', 'INTEGER DEFAULT 0'],
+    ['closed_at', 'TEXT'],
+    ['short_closed', 'INTEGER DEFAULT 0'],
+    ['last_delivery_key', "TEXT DEFAULT ''"],
   ].forEach(([name, type]) => {
     if (!reqCols.some((c) => c.name === name)) {
       runSql(`ALTER TABLE inventory_requirements ADD COLUMN ${name} ${type}`);
@@ -422,7 +427,7 @@ router.get('/suppliers', authenticateToken, requireRole('admin'), (req, res) => 
                 SUM(MAX(COALESCE(total_amount, 0) - COALESCE(paid_amount, 0), 0)) AS debt,
                 MAX(received_at) AS last_purchase_at
          FROM inventory_requirements
-         WHERE status = 'received' AND COALESCE(supplier_id, '') != ''
+         WHERE status IN ('received', 'partial') AND COALESCE(supplier_id, '') != ''
          GROUP BY supplier_id
        ) agg ON agg.supplier_id = s.id
        ${includeInactive ? '' : 'WHERE COALESCE(s.is_active, 1) = 1'}
@@ -486,7 +491,7 @@ router.get('/suppliers/:id/purchases', authenticateToken, requireRole('admin'), 
     const purchases = queryAll(
       `SELECT id, document_number, received_at, total_amount, paid_amount, pay_method, notes
        FROM inventory_requirements
-       WHERE status = 'received' AND supplier_id = ?
+       WHERE status IN ('received', 'partial') AND supplier_id = ?
        ORDER BY received_at DESC
        LIMIT 200`,
       [id]
@@ -525,7 +530,7 @@ router.get('/payables', authenticateToken, requireRole('admin'), (req, res) => {
               CAST(julianday('now') - julianday(ir.received_at) AS INTEGER) AS days
        FROM inventory_requirements ir
        LEFT JOIN suppliers s ON s.id = ir.supplier_id
-       WHERE ir.status = 'received' AND COALESCE(ir.total_amount, 0) - COALESCE(ir.paid_amount, 0) > 0.004
+       WHERE ir.status IN ('received', 'partial') AND COALESCE(ir.total_amount, 0) - COALESCE(ir.paid_amount, 0) > 0.004
        ORDER BY ir.received_at ASC`
     ).map((r) => {
       const debt = roundMoney(Number(r.total_amount || 0) - Number(r.paid_amount || 0));
@@ -567,7 +572,7 @@ router.post('/payables/:id/pay', authenticateToken, requireRole('admin'), (req, 
   try {
     ensureWarehouseTables();
     const id = String(req.params.id || '').trim();
-    const purchase = queryOne("SELECT * FROM inventory_requirements WHERE id = ? AND status = 'received'", [id]);
+    const purchase = queryOne("SELECT * FROM inventory_requirements WHERE id = ? AND status IN ('received', 'partial')", [id]);
     if (!purchase) return res.status(404).json({ error: 'Compra no encontrada' });
     const debt = roundMoney(Number(purchase.total_amount || 0) - Number(purchase.paid_amount || 0));
     if (debt <= 0) return res.status(409).json({ error: 'Esta compra ya está pagada' });
@@ -957,13 +962,15 @@ router.post('/requirements', authenticateToken, requireRole('admin'), (req, res)
     }
 
     const requirementId = uuidv4();
+    // Puede haber varios pedidos abiertos. «Modificar» reemplaza solo el pedido que se editó, si nada llegó aún.
+    const replaceId = String(req.body?.replace_id || '').trim();
     withTransaction((tx) => {
-      const previous = tx.queryOne(
-        "SELECT id FROM inventory_requirements WHERE status = 'pending' ORDER BY created_at DESC LIMIT 1"
-      );
-      if (previous?.id) {
-        tx.run('DELETE FROM inventory_requirement_items WHERE requirement_id = ?', [previous.id]);
-        tx.run('DELETE FROM inventory_requirements WHERE id = ?', [previous.id]);
+      if (replaceId) {
+        const previous = tx.queryOne("SELECT id FROM inventory_requirements WHERE id = ? AND status = 'pending'", [replaceId]);
+        if (previous?.id) {
+          tx.run('DELETE FROM inventory_requirement_items WHERE requirement_id = ?', [previous.id]);
+          tx.run('DELETE FROM inventory_requirements WHERE id = ?', [previous.id]);
+        }
       }
       tx.run('INSERT INTO inventory_requirements (id, created_by, status) VALUES (?, ?, ?)', [requirementId, req.user.id, 'pending']);
       rows.forEach((r) => {
@@ -991,13 +998,102 @@ router.post('/requirements', authenticateToken, requireRole('admin'), (req, res)
   }
 });
 
+/** Pedidos por recibir: pendientes y recibidos a medias, con avance y valor de lo que falta. */
+router.get('/requirements/open', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const rows = queryAll(
+      `SELECT * FROM inventory_requirements
+        WHERE status IN ('pending', 'partial')
+        ORDER BY created_at DESC`
+    );
+    const list = rows.map((r) => {
+      const items = queryAll(
+        `SELECT iri.suggested_qty, iri.received_qty, iri.unit_cost,
+                COALESCE(p.purchase_price, ins.costo_promedio, 0) AS last_cost
+           FROM inventory_requirement_items iri
+           LEFT JOIN products p ON p.id = iri.product_id
+           LEFT JOIN insumos ins ON ins.id = iri.product_id
+          WHERE iri.requirement_id = ?`,
+        [r.id]
+      );
+      let ordered = 0;
+      let received = 0;
+      let remainingValue = 0;
+      let missingLines = 0;
+      items.forEach((it) => {
+        const want = Math.max(0, Number(it.suggested_qty) || 0);
+        const got = Math.max(0, Number(it.received_qty) || 0);
+        const left = Math.max(0, want - got);
+        ordered += want;
+        received += Math.min(got, want);
+        if (left > 0) missingLines += 1;
+        const cost = Number(it.unit_cost) > 0 ? Number(it.unit_cost) : Number(it.last_cost) || 0;
+        remainingValue += left * cost;
+      });
+      return {
+        id: r.id,
+        status: r.status,
+        created_at: r.created_at,
+        received_at: r.received_at,
+        supplier_id: r.supplier_id || '',
+        supplier_name: r.supplier_name || '',
+        deliveries: Number(r.deliveries) || 0,
+        items_count: items.length,
+        missing_lines: missingLines,
+        progress: ordered > 0 ? Math.round((received / ordered) * 100) : 0,
+        remaining_value: roundMoney(remainingValue),
+        total_amount: roundMoney(r.total_amount),
+      };
+    });
+    res.json({
+      requirements: list,
+      open_count: list.length,
+      partial_count: list.filter((r) => r.status === 'partial').length,
+      remaining_value: roundMoney(list.reduce((sum, r) => sum + r.remaining_value, 0)),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudieron cargar los pedidos por recibir' });
+  }
+});
+
+/** Cierra un pedido recibido a medias: lo que falta ya no llegará. Lo recibido y la deuda se mantienen. */
+router.post('/requirements/:id/close', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const id = String(req.params.id || '').trim();
+    const requirement = queryOne('SELECT * FROM inventory_requirements WHERE id = ?', [id]);
+    if (!requirement) return res.status(404).json({ error: 'Pedido no encontrado' });
+    if (requirement.status !== 'partial') {
+      return res.status(409).json({ error: 'Solo se cierra un pedido que ya recibió una parte' });
+    }
+    runSql(
+      "UPDATE inventory_requirements SET status = 'received', short_closed = 1, closed_at = datetime('now') WHERE id = ?",
+      [id]
+    );
+    logAudit({
+      actorUserId: req.user.id,
+      actorName: req.user.full_name || req.user.username || '',
+      action: 'inventory.requirement.close_short',
+      resourceType: 'inventory_requirement',
+      resourceId: id,
+      details: {},
+    });
+    emitInventoryUpdate({});
+    res.json({ success: true, id, status: 'received' });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo cerrar el pedido' });
+  }
+});
+
 router.get('/requirements/latest', authenticateToken, requireRole('admin'), (req, res) => {
   try {
     ensureWarehouseTables();
     const { status } = req.query;
-    const allowedStatus = ['pending', 'received'].includes(status) ? status : null;
-    const whereClause = allowedStatus ? 'WHERE status = ?' : '';
-    const params = allowedStatus ? [allowedStatus] : [];
+    const byId = String(req.query.id || '').trim();
+    const allowedStatus = ['pending', 'partial', 'received'].includes(status) ? status : null;
+    const whereClause = byId ? 'WHERE id = ?' : allowedStatus ? 'WHERE status = ?' : '';
+    const params = byId ? [byId] : allowedStatus ? [allowedStatus] : [];
     const requirement = queryOne(
       `SELECT * FROM inventory_requirements
        ${whereClause}
@@ -1061,8 +1157,9 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
 
     const requirement = queryOne('SELECT * FROM inventory_requirements WHERE id = ?', [requirement_id]);
     if (!requirement) return res.status(404).json({ error: 'Requerimiento no encontrado' });
-    if (requirement.status === 'received') {
-      // Idempotente: evita error si el usuario hace doble clic tras registrar.
+    const deliveryKey = String(req.body?.delivery_key || '').trim().slice(0, 80);
+    if (requirement.status === 'received' || (deliveryKey && deliveryKey === String(requirement.last_delivery_key || ''))) {
+      // Idempotente: evita sumar dos veces si el usuario hace doble clic o reintenta la misma entrega.
       return res.json({
         success: true,
         already_received: true,
@@ -1194,13 +1291,28 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
     const paidAmount = payMode === 'full'
       ? totalRounded
       : payMode === 'partial' ? Math.min(totalRounded, Math.round(payAmountInput * 100) / 100) : 0;
+    // Recepción parcial: el pedido sigue abierto mientras falte algo de lo pedido.
+    const stillMissing = queryOne(
+      `SELECT COUNT(*) AS n FROM inventory_requirement_items
+        WHERE requirement_id = ? AND COALESCE(suggested_qty, 0) - COALESCE(received_qty, 0) > 0.0001`,
+      [requirement_id]
+    );
+    const nextStatus = Number(stillMissing?.n || 0) > 0 ? 'partial' : 'received';
+    const previousDocument = String(requirement.document_number || '').trim();
+    const mergedDocument = documentNumber && previousDocument && !previousDocument.split(' · ').includes(documentNumber)
+      ? `${previousDocument} · ${documentNumber}`.slice(0, 200)
+      : (documentNumber || previousDocument);
     runSql(
       `UPDATE inventory_requirements
-         SET status = ?, notes = COALESCE(?, notes), received_at = datetime('now'),
-             supplier_id = ?, supplier_name = ?, document_number = ?, total_amount = ?, paid_amount = ?, pay_method = ?
+         SET status = ?, notes = COALESCE(NULLIF(?, ''), notes), received_at = datetime('now'),
+             supplier_id = ?, supplier_name = ?, document_number = ?,
+             total_amount = ROUND(COALESCE(total_amount, 0) + ?, 2), paid_amount = ROUND(COALESCE(paid_amount, 0) + ?, 2),
+             pay_method = CASE WHEN ? > 0 THEN ? ELSE pay_method END,
+             deliveries = COALESCE(deliveries, 0) + 1, last_delivery_key = ?,
+             closed_at = CASE WHEN ? = 'received' THEN datetime('now') ELSE closed_at END
        WHERE id = ?`,
-      ['received', notes || '', supplier?.id || '', supplier?.name || '', documentNumber, totalRounded, paidAmount,
-        paidAmount > 0 ? payMethod : '', requirement_id]
+      [nextStatus, notes || '', supplier?.id || requirement.supplier_id || '', supplier?.name || requirement.supplier_name || '',
+        mergedDocument, totalRounded, paidAmount, paidAmount, payMethod, deliveryKey, nextStatus, requirement_id]
     );
 
     // Solo lo pagado en efectivo sale de la caja abierta.
@@ -1249,6 +1361,8 @@ router.post('/receptions/receive', authenticateToken, requireRole('admin'), (req
       paid_amount: paidAmount,
       pending_amount: Math.max(0, Math.round((totalRounded - paidAmount) * 100) / 100),
       prices_updated: pricesUpdated,
+      status: nextStatus,
+      missing_lines: Number(stillMissing?.n || 0),
     });
   } catch (err) {
     res.status(500).json({ error: err.message || 'No se pudo registrar recepción' });

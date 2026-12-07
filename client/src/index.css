@@ -2234,3 +2234,15 @@ html[data-ui-color-scheme='dark'] #root .rf-wh-sale-input { background: #173404 
   .rf-wh-step { padding: 0.5rem 0.4rem; gap: 0.3rem; font-size: 0.74rem; justify-content: center; text-align: center; line-height: 1.2; }
   .rf-wh-step__sub, .rf-wh-step__num { display: none; }
 }
+/* Recepción: pedidos por recibir (pendientes y parciales) */
+.rf-wh-order { display: block; width: 100%; min-width: 13rem; text-align: left; padding: 0.6rem 0.75rem; border-radius: 0.75rem; border: 1px solid #e2e8f0; background: #fff; color: var(--ui-body-text); font-size: 0.85rem; transition: border-color .15s, background .15s; }
+.rf-wh-order:hover { border-color: #85b7eb; }
+.rf-wh-order.is-active { border: 2px solid #185fa5; background: #f5f9fe; padding: calc(0.6rem - 1px) calc(0.75rem - 1px); }
+.rf-wh-row--done td { background: #f6faf2; color: #3b6d11; }
+.rf-wh-note--amber { background: #faeeda; color: #633806; border-color: #fac775; }
+.rf-wh-note--green { background: #eaf3de; color: #27500a; border-color: #c0dd97; }
+html[data-ui-color-scheme='dark'] #root .rf-wh-order { background: rgba(15, 23, 42, .6); border-color: rgba(148, 163, 184, .25); }
+html[data-ui-color-scheme='dark'] #root .rf-wh-order.is-active { background: #042c53; border-color: #85b7eb; }
+html[data-ui-color-scheme='dark'] #root .rf-wh-row--done td { background: rgba(59, 109, 17, .18); color: #c0dd97; }
+html[data-ui-color-scheme='dark'] #root .rf-wh-note--amber { background: #412402; color: #fac775; border-color: #854f0b; }
+html[data-ui-color-scheme='dark'] #root .rf-wh-note--green { background: #173404; color: #c0dd97; border-color: #3b6d11; }

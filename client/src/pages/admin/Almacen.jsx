@@ -6,7 +6,7 @@ import { UI_BADGE } from '../../utils/uiBadges';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 import {
-  MdSearch, MdWarning, MdAdd, MdRemove, MdDownload, MdDeleteOutline, MdEdit,
+  MdSearch, MdWarning, MdClose, MdAdd, MdRemove, MdDownload, MdDeleteOutline, MdEdit,
   MdViewInAr, MdMonetizationOn, MdSwapHoriz, MdInventory2,
   MdStorefront, MdWarehouse, MdChevronRight, MdExpandMore,
   MdArrowForward, MdMoveToInbox, MdShoppingCart, MdPayments, MdLocalShipping, MdReceiptLong,
@@ -54,6 +54,24 @@ function localDateInputValue(date = new Date()) {
 function receptionNumberFromQty(qty) {
   const n = Number(qty || 0);
   return n > 0 ? String(n) : '';
+}
+
+/** Cuánto falta por llegar de una línea del pedido (pedido − ya recibido, sin bajar de 0). */
+function receptionItemMissing(item) {
+  const left = Number(item?.suggested_qty || 0) - Number(item?.received_qty || 0);
+  return left > 0.0001 ? Math.round(left * 1000) / 1000 : 0;
+}
+
+/** Clave única de una entrega: si se reintenta el mismo envío, el API no suma dos veces. */
+function newDeliveryKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `d-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function formatShortDate(value) {
+  const text = String(value || '');
+  const m = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}` : '';
 }
 
 const DEFAULT_STOCK_WAREHOUSE = '';
@@ -412,6 +430,10 @@ export default function Almacen() {
   const [editingInsumo, setEditingInsumo] = useState(null);
   const [showWarehouseModal, setShowWarehouseModal] = useState(false);
   const [latestRequirement, setLatestRequirement] = useState(null);
+  /** Pedidos por recibir (pendientes y parciales) y la clave de la entrega en curso (evita sumar dos veces). */
+  const [openRequirements, setOpenRequirements] = useState({ requirements: [], open_count: 0, partial_count: 0, remaining_value: 0 });
+  const [receptionDeliveryKey, setReceptionDeliveryKey] = useState('');
+  const [receptionClosing, setReceptionClosing] = useState(false);
   const [receptionForm, setReceptionForm] = useState({});
   const [receptionExtraLines, setReceptionExtraLines] = useState([]);
   const [showReceptionAddModal, setShowReceptionAddModal] = useState(false);
@@ -524,7 +546,9 @@ export default function Almacen() {
   const receptionExtraKey = (lineId) => `extra:${lineId}`;
 
   const allReceptionRowKeys = useMemo(() => {
-    const reqKeys = (latestRequirement?.items || []).map((item) => receptionReqKey(item.product_id));
+    const reqKeys = (latestRequirement?.items || [])
+      .filter((item) => receptionItemMissing(item) > 0)
+      .map((item) => receptionReqKey(item.product_id));
     const extraKeys = receptionExtraLines.map((line) => receptionExtraKey(line.lineId));
     return [...reqKeys, ...extraKeys];
   }, [latestRequirement, receptionExtraLines]);
@@ -606,35 +630,59 @@ export default function Almacen() {
       setReceptionExtraLines([]);
     }
   }, [activeView]);
+  /** Abre un pedido en Recepción: «Llega hoy» parte de lo que falta y el proveedor del pedido queda elegido. */
+  const openReceptionRequirement = async (id, supplierList = suppliers) => {
+    const requirement = id ? await api.get(`/inventory/requirements/latest?id=${encodeURIComponent(id)}`) : null;
+    setLatestRequirement(requirement);
+    setReceptionExtraLines([]);
+    setReceptionNotes('');
+    setReceptionDocument('');
+    setReceptionNewSupplier('');
+    setReceptionPayAmount('');
+    setReceptionDeliveryKey(newDeliveryKey());
+    const supplierId = requirement?.supplier_id || '';
+    const supplier = supplierList.find((x) => x.id === supplierId);
+    setReceptionSupplierId(supplier ? supplierId : '');
+    setReceptionPayMode(supplier?.payment_term === 'CREDITO' ? 'credit' : 'full');
+    const nextForm = {};
+    (requirement?.items || []).forEach(item => {
+      const isInsumo = item.item_type === 'insumo';
+      nextForm[item.product_id] = {
+        quantity: receptionNumberFromQty(receptionItemMissing(item)),
+        // El costo parte del último costo conocido; se corrige si cambió.
+        unit_cost: receptionNumberFromQty(Number(item.unit_cost) > 0 ? item.unit_cost : item.last_cost),
+        sale_price: isInsumo ? '' : receptionNumberFromQty(item.price),
+        warehouse_id: item.warehouse_id || '',
+      };
+    });
+    setReceptionForm(nextForm);
+    setReceptionSelectedKeys(
+      (requirement?.items || [])
+        .filter((item) => receptionItemMissing(item) > 0)
+        .map((item) => receptionReqKey(item.product_id))
+    );
+  };
+
+  /** Recarga la lista de pedidos por recibir y abre `preferId`, el que estaba abierto o el más reciente. */
+  const loadReceptionData = async (preferId = '') => {
+    const [openData, supplierList] = await Promise.all([
+      api.get('/inventory/requirements/open'),
+      api.get('/inventory/suppliers').catch(() => []),
+    ]);
+    const list = Array.isArray(supplierList) ? supplierList : [];
+    setSuppliers(list);
+    const data = openData && Array.isArray(openData.requirements)
+      ? openData
+      : { requirements: [], open_count: 0, partial_count: 0, remaining_value: 0 };
+    setOpenRequirements(data);
+    const ids = data.requirements.map((r) => r.id);
+    const nextId = ids.includes(preferId) ? preferId : ids[0] || '';
+    await openReceptionRequirement(nextId, list);
+  };
+
   useEffect(() => {
-    const loadViewData = async () => {
-      try {
-        if (activeView === 'recepcion') {
-          const [requirement, supplierList] = await Promise.all([
-            api.get('/inventory/requirements/latest?status=pending'),
-            api.get('/inventory/suppliers').catch(() => []),
-          ]);
-          setSuppliers(Array.isArray(supplierList) ? supplierList : []);
-          setLatestRequirement(requirement);
-          const nextForm = {};
-          (requirement?.items || []).forEach(item => {
-            const isInsumo = item.item_type === 'insumo';
-            nextForm[item.product_id] = {
-              quantity: receptionNumberFromQty(item.suggested_qty),
-              // El costo parte del último costo conocido; se corrige si cambió.
-              unit_cost: receptionNumberFromQty(Number(item.unit_cost) > 0 ? item.unit_cost : item.last_cost),
-              sale_price: isInsumo ? '' : receptionNumberFromQty(item.price),
-              warehouse_id: item.warehouse_id || '',
-            };
-          });
-          setReceptionForm(nextForm);
-          setReceptionSelectedKeys((requirement?.items || []).map((item) => receptionReqKey(item.product_id)));
-        }
-      } catch (err) {
-        toast.error(err.message || 'No se pudo cargar la información');
-      }
-    };
-    loadViewData();
+    if (activeView !== 'recepcion') return;
+    loadReceptionData().catch((err) => toast.error(err.message || 'No se pudo cargar la información'));
   }, [activeView]);
   useEffect(() => {
     if (!warehouses.length) return;
@@ -1161,17 +1209,29 @@ export default function Almacen() {
       toast.error('Solo se puede eliminar un requerimiento pendiente');
       return;
     }
-    if (!window.confirm('¿Eliminar esta plantilla / requerimiento pendiente? No se puede deshacer.')) return;
+    if (!window.confirm('¿Eliminar este pedido pendiente? No se puede deshacer.')) return;
     try {
       await api.delete(`/inventory/requirements/${latestRequirement.id}`);
-      setLatestRequirement(null);
-      setReceptionForm({});
-      setReceptionExtraLines([]);
-      setReceptionSelectedKeys([]);
-      setReceptionNotes('');
-      toast.success('Plantilla eliminada');
+      toast.success('Pedido eliminado');
+      await loadReceptionData();
     } catch (err) {
       toast.error(err.message || 'No se pudo eliminar la plantilla');
+    }
+  };
+
+  const closeRequirementShort = async () => {
+    if (!latestRequirement?.id || latestRequirement.status !== 'partial' || receptionClosing) return;
+    const missing = (latestRequirement.items || []).filter((item) => receptionItemMissing(item) > 0).length;
+    if (!window.confirm(`¿Cerrar este pedido? ${missing} producto(s) ya no llegarán. Lo recibido y lo que se debe al proveedor se mantienen.`)) return;
+    setReceptionClosing(true);
+    try {
+      await api.post(`/inventory/requirements/${latestRequirement.id}/close`, {});
+      toast.success('Pedido cerrado sin el resto');
+      await loadReceptionData();
+    } catch (err) {
+      toast.error(err.message || 'No se pudo cerrar el pedido');
+    } finally {
+      setReceptionClosing(false);
     }
   };
 
@@ -1269,19 +1329,22 @@ export default function Almacen() {
         pay_mode: receptionPayMode,
         pay_method: receptionPayMethod,
         pay_amount: receptionPayMode === 'partial' ? receptionPayAmount : undefined,
+        delivery_key: receptionDeliveryKey,
         items: payloadItems,
       });
       toast.dismiss();
+      const keepId = result?.status === 'partial' ? latestRequirement.id : '';
       clearReceptionWorkspace();
       const pending = Number(result?.pending_amount || 0);
-      toast.success(
-        result?.already_received
-          ? 'Recepción ya registrada'
-          : pending > 0
-            ? `Recepción registrada · por pagar ${formatCurrency(pending)}`
-            : 'Recepción registrada',
-        { duration: 3500 }
-      );
+      const parts = [result?.already_received ? 'Recepción ya registrada' : 'Recepción registrada'];
+      if (!result?.already_received && result?.status === 'partial') parts.push(`faltan ${result.missing_lines} producto(s)`);
+      if (!result?.already_received && pending > 0) parts.push(`por pagar ${formatCurrency(pending)}`);
+      toast.success(parts.join(' · '), { duration: 3500 });
+      try {
+        await loadReceptionData(keepId);
+      } catch {
+        /* la lista se recarga al volver a la vista */
+      }
       try {
         const expenses = await api.get('/inventory/expenses');
         setExpenseHistory(expenses || []);
@@ -1294,6 +1357,7 @@ export default function Almacen() {
       if (/ya fue recepcionado/i.test(msg)) {
         toast.dismiss();
         clearReceptionWorkspace();
+        loadReceptionData().catch(() => {});
         toast.success('Recepción ya registrada', { duration: 3000 });
         try {
           const expenses = await api.get('/inventory/expenses');
@@ -1388,6 +1452,16 @@ export default function Almacen() {
     return Math.round((fromReq + fromExtra) * 100) / 100;
   })();
 
+  /** Productos del pedido que seguirán faltando después de esta entrega. */
+  const receptionStillMissing = (latestRequirement?.items || []).filter((item) => {
+    const missing = receptionItemMissing(item);
+    if (missing <= 0) return false;
+    const today = isReceptionRowSelected(receptionReqKey(item.product_id))
+      ? Number(receptionForm[item.product_id]?.quantity || 0)
+      : 0;
+    return missing - today > 0.0001;
+  }).length;
+
   const receptionPendingToPay = (() => {
     if (receptionPayMode === 'credit') return receptionGrandTotal;
     if (receptionPayMode === 'partial') {
@@ -1441,7 +1515,7 @@ export default function Almacen() {
 
         {activeView === 'recepcion' && (
           <div className="space-y-4">
-            {!latestRequirement?.items?.length ? (
+            {!openRequirements.requirements.length || !latestRequirement?.items?.length ? (
               <div className="rf-wh-card bg-white">
                 <div className="rf-wh-empty">
                   <MdMoveToInbox className="rf-wh-empty__icon" aria-hidden="true" />
@@ -1465,33 +1539,94 @@ export default function Almacen() {
                   <div className="rf-wh-kpi rf-wh-kpi--blue">
                     <MdInventory2 className="rf-wh-kpi__icon" aria-hidden="true" />
                     <div>
-                      <p className="rf-wh-kpi__label">Ítems a recibir</p>
-                      <p className="rf-wh-kpi__value">{receptionSelectedKeys.length} <span className="text-sm font-semibold">de {allReceptionRowKeys.length}</span></p>
+                      <p className="rf-wh-kpi__label">Pedidos por recibir</p>
+                      <p className="rf-wh-kpi__value">{openRequirements.open_count}</p>
                     </div>
                   </div>
-                  <div className="rf-wh-kpi rf-wh-kpi--green">
+                  <div className={`rf-wh-kpi ${openRequirements.partial_count > 0 ? 'rf-wh-kpi--amber' : 'rf-wh-kpi--green'}`}>
+                    <MdMoveToInbox className="rf-wh-kpi__icon" aria-hidden="true" />
+                    <div>
+                      <p className="rf-wh-kpi__label">Recibidos a medias</p>
+                      <p className="rf-wh-kpi__value">{openRequirements.partial_count}</p>
+                    </div>
+                  </div>
+                  <div className="rf-wh-kpi rf-wh-kpi--violet">
                     <MdShoppingCart className="rf-wh-kpi__icon" aria-hidden="true" />
                     <div>
-                      <p className="rf-wh-kpi__label">Total de la compra</p>
-                      <p className="rf-wh-kpi__value">{formatCurrency(receptionGrandTotal)}</p>
-                    </div>
-                  </div>
-                  <div className={`rf-wh-kpi ${receptionPendingToPay > 0 ? 'rf-wh-kpi--amber' : 'rf-wh-kpi--violet'}`}>
-                    <MdPayments className="rf-wh-kpi__icon" aria-hidden="true" />
-                    <div>
-                      <p className="rf-wh-kpi__label">Queda por pagar</p>
-                      <p className="rf-wh-kpi__value">{formatCurrency(receptionPendingToPay)}</p>
+                      <p className="rf-wh-kpi__label">Valor por llegar</p>
+                      <p className="rf-wh-kpi__value">{formatCurrency(openRequirements.remaining_value)}</p>
                     </div>
                   </div>
                 </div>
+
+                <div className="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start">
+                <section className="rf-wh-card bg-white space-y-2 lg:sticky lg:top-2" aria-label="Pedidos por recibir">
+                  <p className="rf-wh-label !mb-1">Pedidos por recibir</p>
+                  <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+                    {openRequirements.requirements.map((r) => {
+                      const active = r.id === latestRequirement?.id;
+                      const partial = r.status === 'partial';
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => {
+                            if (!active) openReceptionRequirement(r.id).catch((err) => toast.error(err.message || 'No se pudo abrir el pedido'));
+                          }}
+                          aria-pressed={active}
+                          className={`rf-wh-order ${active ? 'is-active' : ''}`}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="font-semibold">Pedido {r.id.slice(0, 6).toUpperCase()}</span>
+                            <span className={`rf-wh-chip ${partial ? 'rf-wh-chip--merma' : 'rf-wh-chip--manual'}`}>
+                              {partial ? 'Parcial' : 'Pendiente'}
+                            </span>
+                          </span>
+                          <span className="block text-xs text-[var(--ui-muted)] mt-0.5">
+                            {r.supplier_name || 'Sin proveedor'} · {formatShortDate(r.created_at)}
+                          </span>
+                          {partial ? (
+                            <>
+                              <span className="rf-wh-bar mt-1.5" aria-hidden="true">
+                                <span className="rf-wh-bar__fill rf-wh-bar__fill--mid" style={{ width: `${Math.min(100, r.progress)}%` }} />
+                              </span>
+                              <span className="block text-xs text-[var(--ui-muted)] mt-1">
+                                {r.progress}% recibido · falta {formatCurrency(r.remaining_value)}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="block text-xs text-[var(--ui-muted)] mt-1">
+                              {r.items_count} producto(s) · {formatCurrency(r.remaining_value)}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <div className="space-y-4 min-w-0">
 
                 <section className="rf-wh-card bg-white space-y-4">
                   <WarehouseCardHead
                     icon={MdLocalShipping}
                     tone="violet"
                     title="Proveedor y documento"
-                    sub={`Requerimiento ${latestRequirement.id?.slice(0, 8) || ''} · ${latestRequirement.status === 'pending' ? 'pendiente de recibir' : latestRequirement.status}`}
+                    sub={`Pedido ${latestRequirement.id?.slice(0, 6).toUpperCase() || ''} · ${latestRequirement.status === 'partial'
+                      ? `recibido a medias · entrega ${Number(latestRequirement.deliveries || 0) + 1}`
+                      : 'pendiente de recibir'}`}
                   >
+                    {latestRequirement.status === 'partial' ? (
+                      <button
+                        type="button"
+                        className="btn-secondary text-sm inline-flex items-center gap-1"
+                        disabled={receptionClosing}
+                        onClick={() => void closeRequirementShort()}
+                        title="El proveedor ya no traerá lo que falta"
+                      >
+                        <MdClose /> Cerrar sin el resto
+                      </button>
+                    ) : null}
                     {latestRequirement.status === 'pending' ? (
                       <button
                         type="button"
@@ -1584,7 +1719,7 @@ export default function Almacen() {
                   </WarehouseCardHead>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="rf-wh-table min-w-[52rem]">
+                  <table className="rf-wh-table min-w-[62rem]">
                     <thead>
                       <tr>
                         <th className="text-left w-12">
@@ -1598,7 +1733,10 @@ export default function Almacen() {
                         <th className="text-left min-w-[13rem]">Producto</th>
                         <th className="text-left min-w-[6rem]">Stock</th>
                         <th className="text-left">Almacén</th>
-                        <th className="text-left min-w-[6rem]">Cantidad</th>
+                        <th className="text-right">Pedido</th>
+                        <th className="text-right">Ya llegó</th>
+                        <th className="text-left min-w-[6rem]">Llega hoy</th>
+                        <th className="text-right">Falta</th>
                         <th className="text-left min-w-[6.5rem]">Costo unit.</th>
                         <th className="text-left min-w-[6.5rem]">Precio venta</th>
                         <th className="text-right">Total</th>
@@ -1606,12 +1744,36 @@ export default function Almacen() {
                       </tr>
                     </thead>
                     <tbody>
-                      {latestRequirement.items.map(item => (
-                        <tr key={item.id} className={!isReceptionRowSelected(receptionReqKey(item.product_id)) ? 'opacity-50' : ''}>
+                      {latestRequirement.items.map(item => {
+                        const missing = receptionItemMissing(item);
+                        const done = missing <= 0;
+                        const selected = isReceptionRowSelected(receptionReqKey(item.product_id));
+                        const today = selected ? Number(receptionForm[item.product_id]?.quantity || 0) : 0;
+                        const leftAfter = Math.max(0, Math.round((missing - today) * 1000) / 1000);
+                        if (done) {
+                          return (
+                            <tr key={item.id} className="rf-wh-row--done">
+                              <td className="p-2.5" />
+                              <td className="p-2.5">
+                                <span className="font-semibold">{item.product_name}</span>
+                                <span className="block mt-0.5"><WarehouseTypeChip itemType={item.item_type} /></span>
+                              </td>
+                              <td className="p-2.5 whitespace-nowrap tabular-nums">{item.live_stock ?? item.current_stock}{item.unit ? ` ${item.unit}` : ''}</td>
+                              <td className="p-2.5 text-[var(--ui-muted)]">{item.warehouse_name || '-'}</td>
+                              <td className="p-2.5 text-right tabular-nums">{formatInsumoQty(item.suggested_qty)}</td>
+                              <td className="p-2.5 text-right tabular-nums">{formatInsumoQty(item.received_qty)}</td>
+                              <td className="p-2.5" colSpan={5}>
+                                <span className="rf-wh-chip rf-wh-chip--insumo">Completo</span>
+                              </td>
+                            </tr>
+                          );
+                        }
+                        return (
+                        <tr key={item.id} className={!selected ? 'opacity-50' : ''}>
                           <td className="p-2.5">
                             <input
                               type="checkbox"
-                              checked={isReceptionRowSelected(receptionReqKey(item.product_id))}
+                              checked={selected}
                               onChange={() => toggleReceptionRow(receptionReqKey(item.product_id))}
                             />
                           </td>
@@ -1624,16 +1786,22 @@ export default function Almacen() {
                             <WarehouseStockBar current={item.live_stock ?? item.current_stock} incoming={receptionForm[item.product_id]?.quantity} />
                           </td>
                           <td className="p-2.5 text-[var(--ui-muted)]">{item.warehouse_name || '-'}</td>
+                          <td className="p-2.5 text-right tabular-nums">{formatInsumoQty(item.suggested_qty)}</td>
+                          <td className="p-2.5 text-right tabular-nums">{formatInsumoQty(item.received_qty || 0)}</td>
                           <td className="p-2.5">
                             <input
                               type="number"
                               min="0"
                               placeholder="0"
+                              aria-label={`Cantidad de ${item.product_name} que llega hoy`}
                               value={receptionForm[item.product_id]?.quantity ?? ''}
                               onFocus={(e) => e.target.select()}
                               onChange={e => updateReceptionField(item.product_id, 'quantity', e.target.value)}
                               className="input-field py-1.5"
                             />
+                          </td>
+                          <td className={`p-2.5 text-right tabular-nums font-semibold ${leftAfter > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                            {formatInsumoQty(leftAfter)}
                           </td>
                           <td className="p-2.5">
                             <input
@@ -1666,7 +1834,8 @@ export default function Almacen() {
                           <td className="p-2.5 text-right font-bold tabular-nums">{formatCurrency(calcReceptionTotal(item.product_id))}</td>
                           <td className="p-2.5" />
                         </tr>
-                      ))}
+                        );
+                      })}
                       {receptionExtraLines.map((line) => (
                         <tr key={line.lineId} className={!isReceptionRowSelected(receptionExtraKey(line.lineId)) ? 'opacity-50' : ''}>
                           <td className="p-2.5">
@@ -1706,6 +1875,8 @@ export default function Almacen() {
                               ))}
                             </select>
                           </td>
+                          <td className="p-2.5 text-right text-[var(--ui-muted)]">—</td>
+                          <td className="p-2.5 text-right text-[var(--ui-muted)]">—</td>
                           <td className="p-2.5">
                             <input
                               type="number"
@@ -1717,6 +1888,7 @@ export default function Almacen() {
                               className="input-field py-1.5"
                             />
                           </td>
+                          <td className="p-2.5 text-right text-[var(--ui-muted)]">—</td>
                           <td className="p-2.5">
                             <input
                               type="number"
@@ -1764,6 +1936,13 @@ export default function Almacen() {
                     </tbody>
                   </table>
                 </div>
+                {receptionStillMissing > 0 ? (
+                  <p className="rf-wh-note rf-wh-note--amber m-4">
+                    Quedan {receptionStillMissing} producto(s) por llegar. El pedido seguirá abierto como Parcial para recibir el resto otro día.
+                  </p>
+                ) : (
+                  <p className="rf-wh-note rf-wh-note--green m-4">Con esta entrega el pedido queda completo.</p>
+                )}
                 </section>
 
                 <section className="rf-wh-card bg-white space-y-3">
@@ -1842,10 +2021,12 @@ export default function Almacen() {
                     disabled={receptionSubmitting || receptionGrandTotal <= 0 || (receptionSupplierId === '__new__' && !receptionNewSupplier.trim())}
                   >
                     <MdMoveToInbox className="text-xl" aria-hidden="true" />
-                    {receptionSubmitting ? 'Registrando…' : 'Registrar recepción'}
+                    {receptionSubmitting ? 'Registrando…' : `Registrar recepción · ${formatCurrency(receptionGrandTotal)}`}
                   </button>
                   </div>
                 </section>
+                </div>
+                </div>
               </>
             )}
           </div>
