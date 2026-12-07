@@ -158,7 +158,7 @@
       ],
       "artifactName": "Fadey.Impresion.Setup.exe",
       "icon": "client/public/pwa-icon-512.png",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": true
     },
     "nsis": {
       "oneClick": false,

@@ -6,6 +6,7 @@ Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. 
 
 - Logo viejo en el instalador de PC (causa real): `npm run build` corre `scripts/generate-branding-assets.js`, que volvía a generar los iconos de PWA, navegador e instalador desde `resto-fadey-source.png` (logo anterior) y pisaba los del logo nuevo. Pasaba en cada instalador y en cada build de Render. Ahora, si existe `branding/resto-fadey-app-icon-source.jpg`, el generador deja esos iconos como están (`--force-icons` para regenerarlos).
 - Versión: desde 1.2.5.10 se pasó de 9 en el último segmento, contra la regla `A.B.C.D` (0–9), y el instalador no compilaba (`1.2.5.29` no se convierte a semver). Se corrige a 1.2.6.0 (instalador 1.2.60, mayor que el 1.2.51 publicado).
+- El programa instalado (`Resto FADEY.exe`) llevaba el icono por defecto de Electron, porque `signAndEditExecutable: false` también omite ponerle el icono. Ahora está en `true` (sin certificado no se firma; solo se pone el icono). En Windows sin permisos de administrador, la herramienta `winCodeSign` se deja ya extraída en la caché de electron-builder (sus enlaces de macOS no se pueden crear y no hacen falta).
 - Instalador de PC publicado con aprobación del usuario en el chat.
 
 ## 1.2.5.29 — 2026-12-07
