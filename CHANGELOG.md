@@ -2,6 +2,18 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.5.23 — 2026-12-07
+
+- Fase 4, punto 16: compras por proveedor y aviso de alza de costo (diseño aprobado con mockup).
+  - Almacén → Proveedores → pestaña nueva «Compras y costos» (`PurchasesCostsPanel.jsx`): periodo (7, 30, 90 días o este mes), total comprado frente al periodo anterior, número de compras y proveedores, deuda del periodo y cuántos productos subieron 5 % o más.
+  - Compras por proveedor con barra de participación, compras y deuda de hoy; lo comprado sin proveedor va aparte en gris. Excel.
+  - Cambios de costo: última compra frente al costo anterior distinto (rojo ≥ 10 %, ámbar 5–10 %, verde si bajó). Clic: historial de costos por fecha, proveedor y documento. Excel.
+  - Recepción: si el costo escrito sube 5 % o más frente a la última compra, el campo se marca y aparece «Subió X % · antes S/ Y»; en productos de venta sugiere el precio que mantiene el margen (solo sugerencia).
+  - API: `GET /api/inventory/purchases/report`, `GET /api/inventory/purchases/cost-history/:productId` y `prev_cost` en `GET /requirements/latest`. Sin cambios de esquema: usa `inventory_expenses` (recepciones y compras de kardex).
+- Pruebas: `tests/purchasesReport.test.js`. `npm run test:unit` pasa 18 de 18.
+- Verificado en el navegador con una base de prueba: totales, barras, cambios de costo, historial y aviso en Recepción.
+- Pendiente: el aviso de alza no aparece en las filas «Adicional» agregadas en Recepción; el umbral del 5 % es fijo.
+
 ## 1.2.5.22 — 2026-12-07
 
 - Fase 4, punto 13: pedidos por recibir y recepción parcial en Almacén (diseño aprobado con mockup).

@@ -1452,6 +1452,26 @@ export default function Almacen() {
     return Math.round((fromReq + fromExtra) * 100) / 100;
   })();
 
+  /**
+   * Alza de costo frente a la compra anterior (≥ 5 %). En productos de venta sugiere el precio
+   * que mantiene el margen que tenían (precio × costo nuevo / costo anterior, redondeado a 0,10).
+   */
+  const costRiseFor = (item) => {
+    const before = Number(item?.prev_cost || 0);
+    const now = Number(receptionForm[item.product_id]?.unit_cost || 0);
+    if (!(before > 0) || !(now > 0)) return null;
+    const pct = Math.round(((now - before) / before) * 1000) / 10;
+    if (pct < 5) return null;
+    let suggestedPrice = 0;
+    const price = Number(item.price || 0);
+    if (item.item_type !== 'insumo' && price > 0) {
+      const target = Math.ceil(((price * now) / before) * 10 - 1e-9) / 10;
+      const typed = Number(receptionForm[item.product_id]?.sale_price || 0);
+      if (target > typed + 0.001) suggestedPrice = target;
+    }
+    return { pct, before, suggestedPrice };
+  };
+
   /** Productos del pedido que seguirán faltando después de esta entrega. */
   const receptionStillMissing = (latestRequirement?.items || []).filter((item) => {
     const missing = receptionItemMissing(item);
@@ -1812,8 +1832,24 @@ export default function Almacen() {
                               value={receptionForm[item.product_id]?.unit_cost ?? ''}
                               onFocus={(e) => e.target.select()}
                               onChange={e => updateReceptionField(item.product_id, 'unit_cost', e.target.value)}
-                              className="input-field py-1.5"
+                              className={`input-field py-1.5 ${costRiseFor(item) ? '!border-amber-500' : ''}`}
                             />
+                            {(() => {
+                              const rise = costRiseFor(item);
+                              if (!rise) return null;
+                              return (
+                                <span className="rf-wh-cost-alert">
+                                  <span className={`rf-wh-chip ${rise.pct >= 10 ? 'rf-wh-chip--low' : 'rf-wh-chip--merma'}`}>
+                                    Subió {rise.pct}% · antes {formatCurrency(rise.before)}
+                                  </span>
+                                  {rise.suggestedPrice ? (
+                                    <span className="rf-wh-cost-alert__hint">
+                                      Para mantener el margen: venta {formatCurrency(rise.suggestedPrice)}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              );
+                            })()}
                           </td>
                           <td className="p-2.5">
                             {item.item_type === 'insumo' ? (

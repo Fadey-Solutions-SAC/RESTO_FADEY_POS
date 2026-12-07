@@ -2246,3 +2246,13 @@ html[data-ui-color-scheme='dark'] #root .rf-wh-order.is-active { background: #04
 html[data-ui-color-scheme='dark'] #root .rf-wh-row--done td { background: rgba(59, 109, 17, .18); color: #c0dd97; }
 html[data-ui-color-scheme='dark'] #root .rf-wh-note--amber { background: #412402; color: #fac775; border-color: #854f0b; }
 html[data-ui-color-scheme='dark'] #root .rf-wh-note--green { background: #173404; color: #c0dd97; border-color: #3b6d11; }
+/* Compras y costos (Proveedores) y aviso de alza en Recepción */
+.rf-wh-kpi--red { background: #fcebeb; border-color: #f7c1c1; color: #791f1f; }
+.rf-wh-kpi--red .rf-wh-kpi__label, .rf-wh-kpi--red .rf-wh-kpi__icon { color: #a32d2d; }
+.rf-wh-bar--thick { height: 0.5rem; margin-top: 0.35rem; }
+.rf-wh-bar__fill--blue { background: #378add; }
+.rf-wh-bar__fill--gray { background: #888780; }
+.rf-wh-cost-alert { display: flex; flex-direction: column; gap: 0.2rem; margin-top: 0.3rem; }
+.rf-wh-cost-alert__hint { font-size: 0.7rem; color: var(--ui-muted); white-space: nowrap; }
+html[data-ui-color-scheme='dark'] #root .rf-wh-kpi--red { background: #501313; border-color: #a32d2d; color: #fcebeb; }
+html[data-ui-color-scheme='dark'] #root .rf-wh-kpi--red .rf-wh-kpi__label, html[data-ui-color-scheme='dark'] #root .rf-wh-kpi--red .rf-wh-kpi__icon { color: #f7c1c1; }

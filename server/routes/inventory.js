@@ -10,7 +10,7 @@ const {
   isProductLowStock,
   suggestedReplenishmentQty,
 } = require('../utils/productStockThreshold');
-const { sqlBusinessTimestamp } = require('../utils/appDateTime');
+const { sqlBusinessTimestamp, getBusinessTodayDateKey, shiftBusinessDateKey } = require('../utils/appDateTime');
 const { resolvePurchaseDate, parsePurchaseDateInput } = require('../utils/inventoryPurchaseDate');
 const { isUnidadUm, insumoStockEnUnidades } = require('../utils/insumoUnidadMedida');
 const { getOpenRegisterForUser } = require('../utils/openCashRegister');
@@ -1105,6 +1105,10 @@ router.get('/requirements/latest', authenticateToken, requireRole('admin'), (req
     const items = queryAll(
       `SELECT iri.*, p.price,
               COALESCE(p.purchase_price, ins.costo_promedio, 0) AS last_cost,
+              (SELECT e.unit_cost FROM inventory_expenses e
+                WHERE e.product_id = iri.product_id AND COALESCE(e.unit_cost, 0) > 0
+                ORDER BY COALESCE(NULLIF(e.purchase_date, ''), substr(e.created_at, 1, 10)) DESC, e.created_at DESC
+                LIMIT 1) AS prev_cost,
               COALESCE(p.stock, iri.current_stock) AS live_stock
        FROM inventory_requirement_items iri
        LEFT JOIN products p ON p.id = iri.product_id
@@ -1379,6 +1383,169 @@ function verifyAdminPassword(password) {
   );
   return admins.some((row) => row.password_hash && bcrypt.compareSync(pwd, row.password_hash));
 }
+
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Líneas de compra (recepciones y compras de kardex) hasta `to`, con su día de compra y proveedor. */
+function purchaseLinesUntil(to, productId = '') {
+  const day = `COALESCE(NULLIF(e.purchase_date, ''), date(${sqlBusinessTimestamp('e.created_at', queryOne)}))`;
+  return queryAll(
+    `SELECT * FROM (
+       SELECT e.id, e.requirement_id, e.product_id, e.quantity, e.unit_cost, e.total_cost, e.created_at,
+              ${day} AS day,
+              COALESCE(ir.supplier_id, '') AS supplier_id, COALESCE(ir.supplier_name, '') AS supplier_name,
+              COALESCE(ir.document_number, '') AS document_number,
+              COALESCE(p.name, ins.nombre, 'Producto') AS name,
+              CASE WHEN p.id IS NOT NULL THEN 'product' ELSE 'insumo' END AS item_type,
+              COALESCE(p.price, 0) AS sale_price
+         FROM inventory_expenses e
+         LEFT JOIN inventory_requirements ir ON ir.id = e.requirement_id
+         LEFT JOIN products p ON p.id = e.product_id
+         LEFT JOIN insumos ins ON ins.id = e.product_id
+        WHERE COALESCE(e.product_id, '') != ''${productId ? ' AND e.product_id = ?' : ''}
+     ) x
+     WHERE x.day <= ?
+     ORDER BY x.day ASC, x.created_at ASC`,
+    productId ? [productId, to] : [to]
+  );
+}
+
+/**
+ * Compras por proveedor y alzas de costo del periodo (Fase 4, punto 16).
+ * Alza = costo de la última compra del periodo frente a la compra anterior del mismo producto.
+ */
+router.get('/purchases/report', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const today = getBusinessTodayDateKey(queryOne);
+    const to = DAY_KEY.test(String(req.query.to || '')) ? String(req.query.to) : today;
+    const from = DAY_KEY.test(String(req.query.from || '')) ? String(req.query.from) : shiftBusinessDateKey(to, -29);
+    if (from > to) return res.status(400).json({ error: 'La fecha inicial es posterior a la final' });
+    const spanDays = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) + 1;
+    const prevTo = shiftBusinessDateKey(from, -1);
+    const prevFrom = shiftBusinessDateKey(from, -spanDays);
+
+    const lines = purchaseLinesUntil(to);
+    const inRange = lines.filter((l) => l.day >= from);
+    const prevTotal = lines
+      .filter((l) => l.day >= prevFrom && l.day <= prevTo)
+      .reduce((sum, l) => sum + Number(l.total_cost || 0), 0);
+
+    const supplierDebt = new Map(
+      queryAll(
+        `SELECT COALESCE(supplier_id, '') AS supplier_id,
+                SUM(MAX(COALESCE(total_amount, 0) - COALESCE(paid_amount, 0), 0)) AS debt
+           FROM inventory_requirements
+          WHERE status IN ('received', 'partial')
+          GROUP BY COALESCE(supplier_id, '')`
+      ).map((r) => [r.supplier_id, roundMoney(r.debt)])
+    );
+
+    const bySupplier = new Map();
+    const purchaseIds = new Set();
+    inRange.forEach((l) => {
+      const key = l.supplier_id || '';
+      const cur = bySupplier.get(key) || {
+        supplier_id: key,
+        name: l.supplier_name || 'Sin proveedor (mercado / varios)',
+        total: 0,
+        purchases: new Set(),
+      };
+      cur.total += Number(l.total_cost || 0);
+      cur.purchases.add(l.requirement_id || l.id);
+      bySupplier.set(key, cur);
+      purchaseIds.add(l.requirement_id || l.id);
+    });
+    const total = inRange.reduce((sum, l) => sum + Number(l.total_cost || 0), 0);
+    const suppliers = [...bySupplier.values()]
+      .map((s) => ({
+        supplier_id: s.supplier_id,
+        name: s.name,
+        total: roundMoney(s.total),
+        purchases: s.purchases.size,
+        share: total > 0 ? Math.round((s.total / total) * 1000) / 10 : 0,
+        debt: s.supplier_id ? (supplierDebt.get(s.supplier_id) || 0) : 0,
+      }))
+      .sort((a, b) => b.total - a.total);
+
+    const reqIds = [...new Set(inRange.map((l) => l.requirement_id).filter(Boolean))];
+    let periodDebt = 0;
+    reqIds.forEach((id) => {
+      const r = queryOne('SELECT total_amount, paid_amount FROM inventory_requirements WHERE id = ?', [id]);
+      if (r) periodDebt += Math.max(0, Number(r.total_amount || 0) - Number(r.paid_amount || 0));
+    });
+
+    // Costo de la última compra del periodo frente a la compra anterior (puede ser de antes del periodo).
+    const history = new Map();
+    lines.forEach((l) => {
+      if (!(Number(l.unit_cost) > 0)) return;
+      const list = history.get(l.product_id) || [];
+      list.push(l);
+      history.set(l.product_id, list);
+    });
+    const changes = [];
+    history.forEach((list) => {
+      const last = list[list.length - 1];
+      if (last.day < from) return;
+      const prev = [...list].reverse().find((x) => x.id !== last.id && Math.abs(Number(x.unit_cost) - Number(last.unit_cost)) > 0.0001);
+      if (!prev) return;
+      const before = Number(prev.unit_cost);
+      const now = Number(last.unit_cost);
+      const pct = Math.round(((now - before) / before) * 1000) / 10;
+      if (Math.abs(pct) < 0.5) return;
+      changes.push({
+        product_id: last.product_id,
+        name: last.name,
+        item_type: last.item_type,
+        before: roundMoney(before),
+        now: roundMoney(now),
+        change_pct: pct,
+        supplier_name: last.supplier_name || 'Sin proveedor',
+        day: last.day,
+        previous_day: prev.day,
+        sale_price: roundMoney(last.sale_price),
+      });
+    });
+    changes.sort((a, b) => b.change_pct - a.change_pct);
+
+    res.json({
+      from,
+      to,
+      total: roundMoney(total),
+      previous_total: roundMoney(prevTotal),
+      change_vs_previous: prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 1000) / 10 : null,
+      purchases: purchaseIds.size,
+      suppliers_count: suppliers.length,
+      period_debt: roundMoney(periodDebt),
+      rises_count: changes.filter((c) => c.change_pct >= 5).length,
+      suppliers,
+      cost_changes: changes,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo armar el informe de compras' });
+  }
+});
+
+/** Historial de costos de compra de un producto o insumo, de la más reciente a la más antigua. */
+router.get('/purchases/cost-history/:productId', authenticateToken, requireRole('admin'), (req, res) => {
+  try {
+    ensureWarehouseTables();
+    const productId = String(req.params.productId || '').trim();
+    if (!productId) return res.status(400).json({ error: 'Producto no válido' });
+    const lines = purchaseLinesUntil('9999-12-31', productId).filter((l) => Number(l.unit_cost) > 0);
+    const rows = lines.reverse().slice(0, 60).map((l) => ({
+      day: l.day,
+      unit_cost: roundMoney(l.unit_cost),
+      quantity: Number(l.quantity || 0),
+      total: roundMoney(l.total_cost),
+      supplier_name: l.supplier_name || 'Sin proveedor',
+      document_number: l.document_number || '',
+    }));
+    res.json({ product_id: productId, name: lines[0]?.name || '', rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo leer el historial de costos' });
+  }
+});
 
 router.get('/expenses', authenticateToken, requireRole('admin'), (req, res) => {
   try {

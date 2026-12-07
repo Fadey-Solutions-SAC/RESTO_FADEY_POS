@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { MdAdd, MdEdit, MdSearch, MdReceiptLong, MdPayments, MdToggleOn, MdToggleOff } from 'react-icons/md';
 import { FaFileExcel, FaWhatsapp } from 'react-icons/fa';
 import Modal from '../Modal';
+import PurchasesCostsPanel from './PurchasesCostsPanel';
 import { api, formatCurrency, formatDate } from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import { buildStyledInformeExcelHtml } from '../../utils/informeExcelHtml';
@@ -248,7 +249,7 @@ export default function SuppliersPanel({ onGoToReception }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
           <button
             type="button"
             onClick={() => setTab('lista')}
@@ -262,6 +263,13 @@ export default function SuppliersPanel({ onGoToReception }) {
             className={`h-9 rounded-md px-4 text-xs font-semibold ${tab === 'pendiente' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500'}`}
           >
             Pago pendiente{totalDebt > 0 ? ` · ${formatCurrency(totalDebt)}` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('compras')}
+            className={`h-9 rounded-md px-4 text-xs font-semibold ${tab === 'compras' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500'}`}
+          >
+            Compras y costos
           </button>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -376,6 +384,8 @@ export default function SuppliersPanel({ onGoToReception }) {
             </table>
           </div>
         </section>
+      ) : tab === 'compras' ? (
+        <PurchasesCostsPanel />
       ) : (
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-3">
