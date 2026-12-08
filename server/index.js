@@ -124,6 +124,24 @@ app.use((req, res, next) => {
   req.requestId = requestId;
   next();
 });
+// Registro central de errores: toda respuesta 5xx queda anotada (sin cuerpo de la petición).
+app.use((req, res, next) => {
+  const sendJson = res.json.bind(res);
+  res.json = (body) => {
+    if (res.statusCode >= 500 && !res.locals.errorReported) {
+      res.locals.errorReported = true;
+      require('./services/errorReportService').reportError({
+        source: 'server',
+        message: body && typeof body === 'object' ? body.error || body.message : String(body || ''),
+        route: req.originalUrl,
+        method: req.method,
+        status: res.statusCode,
+      });
+    }
+    return sendJson(body);
+  };
+  next();
+});
 app.use((req, res, next) => {
   const startedAt = Date.now();
   res.on('finish', () => {
@@ -311,6 +329,7 @@ app.use('/api/public/loyalty', require('./routes/publicLoyalty'));
 app.use('/api/public/git-cards', require('./routes/publicGitCards'));
 app.use('/api/fadey', require('./routes/publicFadey'));
 app.use('/fadey', require('./routes/publicFadey'));
+app.use('/api/error-events', require('./routes/errorEvents'));
 app.get('/api/local', (req, res) => {
   try {
     const { buildPublicRestaurantDiscoveryPayload, touchSaasLastActivity } = require('./services/posSaasIdentityService');
@@ -406,6 +425,17 @@ app.use((err, req, res, next) => {
     error: err.message,
     stack: process.env.NODE_ENV === 'production' ? undefined : err.stack,
   }));
+  if (!res.locals.errorReported && Number(err.status || 500) >= 500) {
+    res.locals.errorReported = true;
+    require('./services/errorReportService').reportError({
+      source: 'server',
+      message: err.message,
+      stack: err.stack,
+      route: req.originalUrl,
+      method: req.method,
+      status: err.status || 500,
+    });
+  }
   if (!res.headersSent) {
     res.status(err.status || 500).json({ error: safe });
   }
@@ -682,6 +712,13 @@ async function start() {
   } catch (err) {
     console.warn('[sqlite] verificación inicial:', err.message || err);
   }
+  try {
+    const { flushErrorReports } = require('./services/errorReportService');
+    setTimeout(() => { void flushErrorReports(); }, 90 * 1000);
+    setInterval(() => { void flushErrorReports(); }, 5 * 60 * 1000);
+  } catch (err) {
+    console.warn('[error-report] envío periódico no iniciado:', err.message || err);
+  }
   setTimeout(() => {
     try {
       createSafetyBackup({ force: true });
@@ -730,6 +767,7 @@ async function start() {
   });
   process.on('uncaughtException', (err) => {
     console.error('[server] uncaughtException:', err?.message || err);
+    require('./services/errorReportService').reportError({ source: 'process', message: err?.message || String(err), stack: err?.stack });
     try {
       flushSaveDb();
     } catch {
@@ -739,6 +777,7 @@ async function start() {
   });
   process.on('unhandledRejection', (reason) => {
     console.error('[server] unhandledRejection:', reason?.message || reason);
+    require('./services/errorReportService').reportError({ source: 'process', message: reason?.message || String(reason), stack: reason?.stack });
     try {
       flushSaveDb();
     } catch {

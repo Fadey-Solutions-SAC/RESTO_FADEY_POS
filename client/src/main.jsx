@@ -14,6 +14,7 @@ import { bootstrapUiTheme } from './theme/uiTheme';
 import { premiumToastOptions } from './theme/toastOptions';
 import i18n from './i18n';
 import './utils/pwaInstall';
+import { installClientErrorReporter, reportClientError } from './utils/clientErrorReporter';
 
 function AppToaster() {
   return (
@@ -30,12 +31,14 @@ function AppToaster() {
   );
 }
 
+installClientErrorReporter();
 bootstrapUiTheme();
 initOrientationRespect();
 
 class ErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { hasError: false, error: null }; }
   static getDerivedStateFromError(error) { return { hasError: true, error }; }
+  componentDidCatch(error, info) { reportClientError(error, { componentStack: info?.componentStack }); }
   render() {
     if (this.state.hasError) {
       const showDebug = import.meta.env.DEV;

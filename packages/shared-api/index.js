@@ -118,6 +118,14 @@ function createCentralSyncClient(options = {}) {
     async syncAiTrainingMessages(payload) {
       return postJson('/api/ai-messages', payload, {}, { silent404: true });
     },
+    /**
+     * Registro central de errores: lote de errores agrupados por huella (`fingerprint`).
+     * El panel debe sumar `newCount` a lo que ya tenga de esa huella para ese webServiceId.
+     * silent404: el recibidor puede no existir todavía en la página.
+     */
+    async syncErrorReports(report) {
+      return postJson('/api/errors', { ...basePayload(), ...report }, {}, { silent404: true });
+    },
     async syncPlatformNotice(notice) {
       return postJson('/api/notices', notice, {}, { silent404: true });
     },

@@ -111,7 +111,7 @@ test('dar de baja un lote vencido lo saca del stock una sola vez', async () => {
   const after = await api('GET', '/inventory/expirations');
   assert.equal(after.data.summary.expired, 0);
   assert.equal(findLot(after.data, 'A-VENC').status, 'disposed');
-  assert.equal(after.data.summary.value_at_risk, 20);
+  assert.equal(after.data.summary.value_at_risk, 0, 'G-10 ya se consumió y A-VENC se dio de baja');
 
   const missing = await api('POST', '/inventory/expirations/no-existe/dispose', {});
   assert.equal(missing.status, 404);

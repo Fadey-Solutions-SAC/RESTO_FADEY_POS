@@ -2,6 +2,18 @@
 
 Entradas nuevas arriba. El procedimiento para escribirlas está en `AGENTS.md`. El detalle técnico vive en `PROJECT_CONTEXT.md`. Historial anterior a esta lista: `git log`.
 
+## 1.2.6.2 — 2026-12-07
+
+- Fase 4, punto 18: registro central de errores (lado del POS).
+  - El servidor anota en `error_events` cada respuesta 5xx, los errores que llegan al manejador de Express y las excepciones sin capturar; el navegador y la app de escritorio avisan sus errores de pantalla (`window.onerror`, promesas rechazadas y el `ErrorBoundary`) a `POST /api/error-events/client`.
+  - Cada error se guarda una vez por huella con su número de repeticiones. Se borran correos, tokens y números largos (DNI, RUC, teléfonos); no se guardan los datos enviados en la petición.
+  - Cada 5 minutos se envía al panel central lo nuevo (`POST /api/errors` en la URL del panel). Si el panel aún no tiene ese recibidor, el POS sigue igual y vuelve a intentar a las 6 horas. Lo que no se repite en 30 días se borra.
+  - `GET /api/error-events` lista el registro para soporte (solo `master_admin`).
+- Pruebas: `tests/errorEvents.test.js` y `tests/errorReportFlush.test.js`.
+- Corrección de pruebas: `npm run test:unit` no incluía `tests/expirations.test.js` (1.2.6.1) y una de sus comprobaciones esperaba un valor viejo; ya está incluida y corregida. `npm run test:unit` pasa 39 de 39.
+- Verificado en el navegador con una base de prueba: un error de pantalla y una promesa rechazada quedaron registrados con la versión del POS.
+- Pendiente: el panel central (otro repositorio) necesita el recibidor `POST /api/errors` y una pantalla para verlos; hasta entonces los errores quedan guardados en cada POS. La anotación de respuestas 5xx del servidor está cubierta por código, no se forzó un 5xx real en la prueba del navegador.
+
 ## 1.2.6.1 — 2026-12-07
 
 - Fase 4, punto 15: vencimientos y lotes (diseño aprobado con mockup).

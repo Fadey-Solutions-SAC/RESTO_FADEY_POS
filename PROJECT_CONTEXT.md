@@ -1,6 +1,6 @@
 # Contexto del proyecto
 
-Versión de producto: **1.2.6.1** (`package.json` y `client/package.json`). En pantalla: `v 1.2.6.1`.
+Versión de producto: **1.2.6.2** (`package.json` y `client/package.json`). En pantalla: `v 1.2.6.2`.
 
 Este archivo describe el sistema tal como está en el código. No reemplaza `AGENTS.md` (cómo trabajar) ni `CHANGELOG.md` (qué cambió).
 
@@ -31,7 +31,7 @@ El asistente Android **no vive en este repo**. El cliente lo descarga desde `Fad
 - Nube: un Web Service de Render por cliente (`bash scripts/render-build.sh` / `bash scripts/render-start.sh`). Sirve API + `client/dist` en el mismo origen (`/api`). Guía: `DEPLOY_RENDER.md`. No se usa front en Vercel.
 - `LISTEN_HOST` es `0.0.0.0` si `RENDER` está definido; si no, `127.0.0.1`.
 - App empaquetada: la API embebida escucha en **3001**; el puente de impresión del asistente empieza en **3002** (`electron/main.js`).
-- Revisión antes de publicar: `npm run lint` (sintaxis del servidor y ESLint de servidor y cliente, `eslint.config.mjs`; solo los errores frenan, `npm run lint:warnings` muestra la limpieza pendiente) y `npm run test:unit` (flujos de dinero en `tests/moneyFlows.test.js` recepción parcial en `tests/partialReception.test.js` e informe de compras en `tests/purchasesReport.test.js` contra el servidor real con una base temporal, más las pruebas de RR. HH.). `npm run preflight` corre los dos.
+- Revisión antes de publicar: `npm run lint` (sintaxis del servidor y ESLint de servidor y cliente, `eslint.config.mjs`; solo los errores frenan, `npm run lint:warnings` muestra la limpieza pendiente) y `npm run test:unit` (flujos de dinero en `tests/moneyFlows.test.js` recepción parcial en `tests/partialReception.test.js` informe de compras en `tests/purchasesReport.test.js`, presentaciones, vencimientos y registro de errores contra el servidor real con una base temporal, más las pruebas de RR. HH.). `npm run preflight` corre los dos.
 
 ## Árbol útil
 
@@ -109,6 +109,7 @@ Montados en `server/index.js`. El path del prefijo no se renombra sin autorizaci
 | `/api/fadey-ai` | Asistente de IA interno |
 | `/api/push` | Web push |
 | `/api/master-admin` | Master |
+| `/api/error-events` | Registro de errores: `POST /client` (sin sesión, 20 por minuto por IP) recibe errores de pantalla; `GET /` los lista (solo `master_admin`) |
 | `/api/central-sync`, `/api/platform-payments` | Solo si **no** es el proceso Electron (`ELECTRON_RUN_AS_NODE`) |
 | `/uploads`, `/imagenes-qr` | Archivos estáticos |
 
@@ -117,6 +118,8 @@ Socket.IO usa el path `/socket.io/`.
 ## Datos principales
 
 Tablas creadas en `server/database.js` (no es la lista de columnas): `restaurants`, `users`, `user_work_sessions`, `user_work_activity_events`, `customers`, `categories`, `products`, `product_variants`, `orders`, `order_items`, `order_station_state`, `tables`, `hotel_rooms`, `hotel_room_types`, `hotel_bookings`, `hotel_booking_rooms`, `hotel_booking_guests`, `hotel_stays`, `academy_videos`, `reservations`, `cash_registers`, `cash_movements`, `delivery_assignments`, `electronic_documents`, `inventory_logs`, `insumos`, `kardex`, `recetas`, `suppliers`, `purchase_orders` (sin uso desde 1.2.5.21: las compras van en `inventory_requirements`), `promotions`, `loyalty_surveys`, `git_cards_*`, `customer_credits`, `print_jobs`, `printer_routes`, `printer_settings`, `app_settings`, `business_config_*`, `audit_logs`.
+
+- Registro central de errores (`server/services/errorReportService.js`): las respuestas 5xx, el manejador de errores de Express, las excepciones sin capturar del proceso y los errores de pantalla (`client/src/utils/clientErrorReporter.js` y el `ErrorBoundary` de `client/src/main.jsx`) se guardan en `error_events`, uno por huella (origen, mensaje sin números, ruta sin ids y primera línea de la pila) con su número de repeticiones. Se borran correos, tokens y números de 7 cifras o más; no se guardan cuerpos de petición. Cada 5 minutos se envía al panel central lo nuevo con `POST {CENTRAL_PLATFORM_URL}/api/errors` (`syncErrorReports` en `packages/shared-api`): `clientId`, `webServiceId`, `appVersion` y `errors[]` con `fingerprint`, `source`, `message`, `stack`, `route`, `method`, `status`, `count`, `newCount`, `firstAt`, `lastAt`. Si el panel responde 404 se espera 6 horas; lo no enviado queda pendiente. Lo que no se repite en 30 días se borra. **El recibidor y la pantalla del panel central viven en el repositorio del panel, fuera de este workspace.**
 
 ## Asistentes de impresión
 

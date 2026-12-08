@@ -123,7 +123,7 @@ async function startTestServer() {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* Windows puede retener el archivo */ }
   }
 
-  return { api, stop, logs };
+  return { api, stop, logs, dbPath };
 }
 
 module.exports = { startTestServer, seedDatabase };
